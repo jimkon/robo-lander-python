@@ -12,6 +12,7 @@ def main():
     args = parser.parse_args()
 
     from .gui import create_root
+    from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
     from .simulator import Simulator
     from robo_lander.maps import Map
 
@@ -24,7 +25,7 @@ def main():
     if args.command == "path-planner":
         from .player import PathPlanner
 
-        path_planner = PathPlanner(loaded_map)
+        path_planner = PathPlanner(loaded_map, lander_settings=LanderSettings.from_toml())
         print("initializing map")
         path_planner.initMap()
         print("computing field")
@@ -47,5 +48,11 @@ def main():
 
             MapMaker(root)
         else:
-            Simulator(loaded_map, root)
+            Simulator(
+                loaded_map,
+                root,
+                settings=SimulatorSettings.from_toml(),
+                lander_settings=LanderSettings.from_toml(),
+                physics_settings=LanderPhysicsSettings.from_toml(),
+            )
         root.mainloop()

@@ -7,15 +7,12 @@ from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
 from .landers import Lander
 from .misc import V
 from .physics import LanderPhysics
-from .settings import get_settings
-
-
-_SIMULATOR_SETTINGS = get_settings()["simulator"]
+from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 
 
 class Player:
     def __init__(self, lander_ref, map_ref, monitor_ref):
-        self.throttle, self.theta = 0, Lander.UPRIGHT_ANGLE
+        self.throttle, self.theta = 0, lander_ref.settings.upright_angle
         self.lander, self.map, self.monitor = lander_ref, map_ref, monitor_ref
 
     def control(self, dt):
@@ -35,26 +32,26 @@ class Player:
 
 
 class Simulator:
-    INITIAL_FUEL = _SIMULATOR_SETTINGS["INITIAL_FUEL"]
-    RESET_FUEL = _SIMULATOR_SETTINGS["RESET_FUEL"]
     KEY_TABLE_SIZE = 256
-    PLANNING_POLL_MS = _SIMULATOR_SETTINGS["PLANNING_POLL_MS"]
-    RUNNING_STEP_DELAY_MS = _SIMULATOR_SETTINGS["RUNNING_STEP_DELAY_MS"]
-    PAUSED_STEP_DELAY_MS = _SIMULATOR_SETTINGS["PAUSED_STEP_DELAY_MS"]
-    LANDING_ANGLE_TOLERANCE = _SIMULATOR_SETTINGS["LANDING_ANGLE_TOLERANCE"]
-    LANDING_SPEED_LIMIT = _SIMULATOR_SETTINGS["LANDING_SPEED_LIMIT"]
     MANUAL_THROTTLE_REQUEST = 100
 
-    def __init__(self, map_ref, root):
+    def __init__(self, map_ref, root, *, settings: SimulatorSettings | None = None,
+                 lander_settings: LanderSettings | None = None,
+                 physics_settings: LanderPhysicsSettings | None = None):
         from .gui import Monitor
         from .player import Pilot
 
         self.map = map_ref
+        self.settings = settings if settings is not None else SimulatorSettings.from_toml()
+        self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
+        physics_settings = physics_settings if physics_settings is not None else LanderPhysicsSettings.from_toml()
         self.dt = 0
         self.paused = True
         self.keys = [False] * self.KEY_TABLE_SIZE
-        self.lander = Lander(map_ref.getStartingX(), map_ref.getStartingY(), map_ref.getGravity().getY(),
-                             self.INITIAL_FUEL, LanderPhysics(LanderPhysics.VEHICLE_MASS, V(0, 0), map_ref.getGravity()), root)
+        gravity = map_ref.getGravity()
+        physics = LanderPhysics(physics_settings.vehicle_mass, V(0, 0), gravity, settings=physics_settings)
+        self.lander = Lander(map_ref.getStartingX(), map_ref.getStartingY(), gravity.getY(),
+                             self.settings.initial_fuel, physics, root, settings=self.lander_settings)
         map_ref.checkCollision(self.lander.getCollisionPoints())
         self.monitor = Monitor(root, self.lander, map_ref)
         root.bind("<KeyPress>", self.keyPressed)
@@ -75,7 +72,7 @@ class Simulator:
                 planned.set_result(player)
 
         Thread(target=plan_route, daemon=True).start()
-        root.after(self.PLANNING_POLL_MS, self.finishPlanning, messages, planned)
+        root.after(self.settings.planning_poll_ms, self.finishPlanning, messages, planned)
 
     def finishPlanning(self, messages, planned):
         done = planned.done()
@@ -87,7 +84,7 @@ class Simulator:
             self.monitor.printConsoleMessage(message)
         root = self.monitor.root
         if not done:
-            root.after(self.PLANNING_POLL_MS, self.finishPlanning, messages, planned)
+            root.after(self.settings.planning_poll_ms, self.finishPlanning, messages, planned)
             return
         try:
             self.player = planned.result()
@@ -118,14 +115,14 @@ class Simulator:
             self.lander.move(self.dt)
             self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
             if self.map.checkCollision(self.lander.getCollisionPoints()):
-                if (abs(self.lander.getTheta() - Lander.UPRIGHT_ANGLE) < self.LANDING_ANGLE_TOLERANCE
-                        and self.lander.getVelocity().getDistance() < self.LANDING_SPEED_LIMIT
+                if (abs(self.lander.getTheta() - self.lander_settings.upright_angle) < self.settings.landing_angle_tolerance
+                        and self.lander.getVelocity().getDistance() < self.settings.landing_speed_limit
                         and self.map.checkIfClosestLineIsHorizontal()):
                     self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
                 else:
                     self.monitor.printConsoleMessage("YOU CRASHED")
                 self.paused = True
-        self.monitor.root.after(self.PAUSED_STEP_DELAY_MS if self.paused else self.RUNNING_STEP_DELAY_MS,
+        self.monitor.root.after(self.settings.paused_step_delay_ms if self.paused else self.settings.running_step_delay_ms,
                                 self.step)
 
     def keyAction(self):
@@ -136,9 +133,9 @@ class Simulator:
         else:
             self.lander.setThrottle(0, self.dt)
         if self.keys[ord("a")]:
-            self.lander.setTheta(Lander.UPRIGHT_ANGLE - Lander.MAX_ABS_ANGLE, self.dt)
+            self.lander.setTheta(self.lander_settings.upright_angle - self.lander_settings.max_abs_angle, self.dt)
         elif self.keys[ord("d")]:
-            self.lander.setTheta(Lander.UPRIGHT_ANGLE + Lander.MAX_ABS_ANGLE, self.dt)
+            self.lander.setTheta(self.lander_settings.upright_angle + self.lander_settings.max_abs_angle, self.dt)
         else:
             self.lander.setTheta(self.lander.getTheta(), self.dt)
 
@@ -159,10 +156,10 @@ class Simulator:
             self.paused = False
         if self.keys[ord("n")]:
             self.lander.setPosition(V(self.map.getStartingX(), self.map.getStartingY()))
-            self.lander.setTheta(Lander.UPRIGHT_ANGLE, Lander.APPLY_IMMEDIATELY)
-            self.lander.setFuel(self.RESET_FUEL)
+            self.lander.setTheta(self.lander_settings.upright_angle, self.lander_settings.apply_immediately)
+            self.lander.setFuel(self.settings.reset_fuel)
             self.lander.setIdle()
-            self.lander.setThrottle(0, Lander.APPLY_IMMEDIATELY)
+            self.lander.setThrottle(0, self.lander_settings.apply_immediately)
             self.map.checkCollision(self.lander.getCollisionPoints())
             self.monitor.root.title(self.monitor.TITLE + "  PAUSED")
             self.paused = True

@@ -1,8 +1,5 @@
 from robo_lander.misc import V, java_divide
-from robo_lander.settings import get_settings
-
-
-_PHYSICS_SETTINGS = get_settings()["lander_physics"]
+from robo_lander.settings import LanderPhysicsSettings
 
 
 class Physics:
@@ -10,12 +7,11 @@ class Physics:
 
 
 class LanderPhysics(Physics):
-    VEHICLE_MASS = _PHYSICS_SETTINGS["VEHICLE_MASS"]
-    FUEL_MASS = _PHYSICS_SETTINGS["FUEL_MASS"]
-    fuel_mass = FUEL_MASS
-
-    def __init__(self, initial_mass, initial_velocity, gravity):
-        self.vehicle_mass = self.VEHICLE_MASS
+    def __init__(self, initial_mass, initial_velocity, gravity, *,
+                 settings: LanderPhysicsSettings | None = None):
+        self.settings = settings if settings is not None else LanderPhysicsSettings.from_toml()
+        self.vehicle_mass = self.settings.vehicle_mass
+        self.fuel_mass = self.settings.fuel_mass
         self.fuel = 0
         self.mass = initial_mass
         self.velocity = initial_velocity
@@ -33,7 +29,7 @@ class LanderPhysics(Physics):
         self.fuel = fuel
 
     def setFuelMass(self, fuel_mass):
-        LanderPhysics.fuel_mass = fuel_mass
+        self.fuel_mass = fuel_mass
 
     def computeDisplacement(self, thrust, dt):
         if dt == 0:
