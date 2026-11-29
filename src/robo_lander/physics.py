@@ -1,4 +1,8 @@
 from robo_lander.misc import V, java_divide
+from robo_lander.settings import get_settings
+
+
+_PHYSICS_SETTINGS = get_settings()["lander_physics"]
 
 
 class Physics:
@@ -6,8 +10,9 @@ class Physics:
 
 
 class LanderPhysics(Physics):
-    VEHICLE_MASS = 1
-    fuel_mass = 0
+    VEHICLE_MASS = _PHYSICS_SETTINGS["VEHICLE_MASS"]
+    FUEL_MASS = _PHYSICS_SETTINGS["FUEL_MASS"]
+    fuel_mass = FUEL_MASS
 
     def __init__(self, initial_mass, initial_velocity, gravity):
         self.vehicle_mass = self.VEHICLE_MASS

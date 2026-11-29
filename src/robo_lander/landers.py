@@ -4,32 +4,34 @@ import tkinter as tk
 from robo_lander.constants import DRAW_AT_WORLD_POSITION
 from robo_lander.misc import V
 from robo_lander.paths import sprite_path
+from robo_lander.settings import get_settings
+
+
+_LANDER_SETTINGS = get_settings()["lander"]
 
 
 class Lander:
-    MAX_THROTTLE = 20
-    MIN_THROTTLE = 0
-    MAX_THROTTLE_ADJUST_RATE = 10
-    MAX_THROTTLE_REDUCE_RATE = 10
-    UPRIGHT_ANGLE = -90
-    APPLY_IMMEDIATELY = -1
-    SPRITE_RED_THRESHOLD = 17
-    COLLISION_BACKGROUND_RGB = (0, 0, 0)
-    MAX_FLAME_LENGTH = 20
-    FLAME_ORIGIN_Y = 8
-    FLAME_STROKES = ((-1, 0), (0, 0), (1, 1), (2, 1))
-    MAX_ABS_ANGLE = 90
-    MAX_ANGLE_CHANGE_RATE = 45
-    LANDER_WIDTH = 21
-    LANDER_HEIGHT = 21
+    MAX_THROTTLE = _LANDER_SETTINGS["MAX_THROTTLE"]
+    MIN_THROTTLE = _LANDER_SETTINGS["MIN_THROTTLE"]
+    MAX_THROTTLE_ADJUST_RATE = _LANDER_SETTINGS["MAX_THROTTLE_ADJUST_RATE"]
+    MAX_THROTTLE_REDUCE_RATE = _LANDER_SETTINGS["MAX_THROTTLE_REDUCE_RATE"]
+    UPRIGHT_ANGLE = _LANDER_SETTINGS["UPRIGHT_ANGLE"]
+    APPLY_IMMEDIATELY = _LANDER_SETTINGS["APPLY_IMMEDIATELY"]
+    SPRITE_RED_THRESHOLD = _LANDER_SETTINGS["SPRITE_RED_THRESHOLD"]
+    COLLISION_BACKGROUND_RGB = tuple(_LANDER_SETTINGS["COLLISION_BACKGROUND_RGB"])
+    MAX_FLAME_LENGTH = _LANDER_SETTINGS["MAX_FLAME_LENGTH"]
+    FLAME_ORIGIN_Y = _LANDER_SETTINGS["FLAME_ORIGIN_Y"]
+    FLAME_STROKES = tuple(tuple(stroke) for stroke in _LANDER_SETTINGS["FLAME_STROKES"])
+    MAX_ABS_ANGLE = _LANDER_SETTINGS["MAX_ABS_ANGLE"]
+    MAX_ANGLE_CHANGE_RATE = _LANDER_SETTINGS["MAX_ANGLE_CHANGE_RATE"]
+    LANDER_WIDTH = _LANDER_SETTINGS["LANDER_WIDTH"]
+    LANDER_HEIGHT = _LANDER_SETTINGS["LANDER_HEIGHT"]
     CRAFT = None
     COLLISION = None
 
     def __init__(self, x, y, initial_throttle, fuel, physics, master=None):
         if Lander.CRAFT is None:
             image = tk.PhotoImage(master=master, file=str(sprite_path("lander.png")))
-            Lander.LANDER_WIDTH = image.width()
-            Lander.LANDER_HEIGHT = image.height()
             Lander.CRAFT = [
                 (j, i) for i in range(image.height()) for j in range(image.width())
                 if image.transparency_get(j, i) or image.get(j, i)[0] >= self.SPRITE_RED_THRESHOLD
