@@ -1,7 +1,7 @@
 import json
 
 from robo_lander.legacy_map import read_java_map, JAVA_MAP_HEADER
-from robo_lander.misc import Line, V
+from robo_lander.misc import UNMEASURED_DISTANCE, Line, V
 from robo_lander.paths import map_path
 
 
@@ -100,10 +100,10 @@ class Map:
         return self.maxy - self.miny
 
     def checkCollision(self, collision_points):
-        closest_distance = -1
+        closest_distance = UNMEASURED_DISTANCE
         for line in self.lines:
             line.computeDistances(collision_points)
-            if line.getMinDistance() < closest_distance or closest_distance == -1:
+            if line.getMinDistance() < closest_distance or closest_distance == UNMEASURED_DISTANCE:
                 closest_distance = line.getMinDistance()
                 self.closestLineSegment = line.getClosestLineSegmentToLander()
             if line.hasContact():

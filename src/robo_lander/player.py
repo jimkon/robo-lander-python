@@ -1,3 +1,4 @@
+from .constants import MAP_HEIGHT, MAP_WIDTH
 from .misc import V, java_divide
 from .simulator import Player
 from .landers import Lander
@@ -26,7 +27,17 @@ class PathPlanner:
     PATH = 0x00FFFF00
     UNDEFINED = -1
     SAFETY_GAP = 0
-    WIDTH, HEIGHT = 700, 500
+    WIDTH, HEIGHT = MAP_WIDTH, MAP_HEIGHT
+    DIAGONAL_STEP_COST = 1.414
+    STEP_COSTS = (
+        (DIAGONAL_STEP_COST, 1, DIAGONAL_STEP_COST),
+        (1, 0, 1),
+        (DIAGONAL_STEP_COST, 1, DIAGONAL_STEP_COST),
+    )
+    DISTANCE_FIELD_SCALE = 10
+    WAYPOINT_COLOR = 0x0000FF00
+    ROUTE_COLOR = 0x000FF0F0
+    NEIGHBOR_COST_MARGIN = 101
 
     def __init__(self, map_ref):
         self.map = map_ref
@@ -49,7 +60,7 @@ class PathPlanner:
     def computeDistanceField(self):
         x1, y1 = self.goal_x, self.goal_y - Lander.LANDER_HEIGHT // 2 - self.SAFETY_GAP
         self.cell(x1, y1)
-        self.minimap[x1][y1] = 0
+        self.minimap[x1][y1] = self.GOAL
         frontier, next_frontier = [], []
         while self.cell(x1, y1) == self.GOAL:
             frontier.append(V(x1, y1))
@@ -58,7 +69,6 @@ class PathPlanner:
         while self.cell(x1, y1) == self.GOAL:
             frontier.append(V(x1, y1))
             x1 -= 1
-        step_costs = ((1.414, 1, 1.414), (1, 0, 1), (1.414, 1, 1.414))
         while frontier:
             for p in frontier:
                 x, y = p.getIntX(), p.getIntY()
@@ -70,7 +80,7 @@ class PathPlanner:
                             neighbor = self.cell(x + i, y + j)
                         except IndexError:
                             continue
-                        distance = self.minimap[x][y] + step_costs[i + 1][j + 1]
+                        distance = self.minimap[x][y] + self.STEP_COSTS[i + 1][j + 1]
                         if neighbor == self.UNDEFINED or neighbor > distance:
                             self.minimap[x + i][y + j] = distance
                             next_frontier.append(V(x + i, y + j))
@@ -78,7 +88,7 @@ class PathPlanner:
         for j in range(self.HEIGHT):
             for i in range(self.WIDTH):
                 if self.minimap[i][j] not in (self.OBSTACLE, self.UNDEFINED):
-                    self.minimap[i][j] *= 10
+                    self.minimap[i][j] *= self.DISTANCE_FIELD_SCALE
 
     def getPathPoints(self):
         return self.pathPoints.copy()
@@ -106,10 +116,10 @@ class PathPlanner:
             x, y = v.getIntX(), v.getIntY()
             for px, py in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
                 self.cell(px, py)
-                self.minimap[px][py] = 0x0000FF00
+                self.minimap[px][py] = self.WAYPOINT_COLOR
             segment_points = V.getLinePoints(v, v2)
             for t in segment_points:
-                self.minimap[t.getIntX()][t.getIntY()] = 0x000FF0F0
+                self.minimap[t.getIntX()][t.getIntY()] = self.ROUTE_COLOR
 
     def showMap(self, master=None):
         from .gui import DisplayImage
@@ -156,7 +166,7 @@ class PathPlanner:
 
     def computePath(self):
         x, y = self.start_x, self.start_y
-        while self.cell(x, y) != 0:
+        while self.cell(x, y) != self.GOAL:
             if self.minimap[x][y] in (self.OBSTACLE, self.UNDEFINED):
                 raise RuntimeError("There is not enough space for lander to reach the base")
             neighbor_costs = []
@@ -165,7 +175,7 @@ class PathPlanner:
                     neighbor_costs.append(self.cell(px, py))
                 except IndexError:
                     neighbor_costs.append(self.OBSTACLE)
-            minimum = self.minimap[x][y] + 101
+            minimum = self.minimap[x][y] + self.NEIGHBOR_COST_MARGIN
             direction = -1
             for neighbor_index in range(4):
                 if neighbor_costs[neighbor_index] == self.OBSTACLE:
@@ -181,7 +191,7 @@ class PathPlanner:
                 y += 1
             elif direction == 3:
                 x -= 1
-            if self.cell(x, y) == 0:
+            if self.cell(x, y) == self.GOAL:
                 return
             self.path.append(V(x, y))
 
@@ -192,14 +202,37 @@ class PathPlanner:
 
 class Pilot(Player):
     MAX_SAFETY_GAP = 20
+    STEP_TIME_WINDOW = 30
+    DEFAULT_CRUISE_SPEED = 10
+    APPROACH_SPEED = 10
+    SLOW_CRUISE_SPEED = 5
+    FINAL_APPROACH_DISTANCE = 100
+    NARROW_GAP_THRESHOLD = 3
+    WAYPOINT_REACH_DISTANCE = 6
+    DEFAULT_SPEED_REQUEST = -1
+    MAX_STEERING_ACCELERATION = 10
+    TURN_ESTIMATE_ACCELERATION = 10
+    DECELERATION_TIME_DIVISOR = 10
+    DECELERATION_DISTANCE_ACCELERATION = 4
+    TURN_DISTANCE_MULTIPLIER = 3
+    LOW_SPEED_THRESHOLD = 2
+    LOW_SPEED_ACCELERATION_LIMIT = 1
+    VELOCITY_ALIGNMENT_TOLERANCE = 5
+    THRUST_MATCH_TOLERANCE = 0.166
+    THRUST_ADJUSTMENT = 0.1
+    MAX_THRUST_SEARCH_ATTEMPTS = 100
+    ACCELERATION_SEARCH_STEP = 1
+    NEAR_ZERO_THRUST = 0.1
+    FALLBACK_THRUST = 0.001
+    DESCENT_THRUST_FRACTION = 0.5
 
     def __init__(self, lander_ref, map_ref, monitor_ref, report):
         super().__init__(lander_ref, map_ref, monitor_ref)
-        self.moving_speed = 10
+        self.moving_speed = self.DEFAULT_CRUISE_SPEED
         self.c = 0
         self.waypoint_index = 0
         report("Initializing pilot...")
-        self.average_step_time = AverageDT(30)
+        self.average_step_time = AverageDT(self.STEP_TIME_WINDOW)
         report("Initializing path planner...")
         report("Path planner: init map, finding max safety gap")
         while True:
@@ -236,39 +269,39 @@ class Pilot(Player):
         self.average_step_time.add(elapsed_time)
         dt = self.average_step_time.getAverage()
         if self.waypoint_index < len(self.waypoints):
-            if self.lander.getPosition().getDistance(self.waypoints[-1]) < 100:
-                self.moving_speed = 5
+            if self.lander.getPosition().getDistance(self.waypoints[-1]) < self.FINAL_APPROACH_DISTANCE:
+                self.moving_speed = self.SLOW_CRUISE_SPEED
             point = self.waypoints[self.waypoint_index]
-            target_velocity = V.createVFromPolar(10, point.sub(self.lander.getPosition()).getDegrees())
-            requested_thrust = self.moveToPoint(point, dt, target_velocity, 5 if PathPlanner.SAFETY_GAP < 3 else self.moving_speed)
-            if point.sub(self.lander.getPosition()).getDistance() < 6:
+            target_velocity = V.createVFromPolar(self.APPROACH_SPEED, point.sub(self.lander.getPosition()).getDegrees())
+            requested_thrust = self.moveToPoint(point, dt, target_velocity, self.SLOW_CRUISE_SPEED if PathPlanner.SAFETY_GAP < self.NARROW_GAP_THRESHOLD else self.moving_speed)
+            if point.sub(self.lander.getPosition()).getDistance() < self.WAYPOINT_REACH_DISTANCE:
                 self.waypoint_index += 1
                 self.printConsoleMessage(f"{self.waypoint_index}/{len(self.waypoints)}")
                 print(f"{self.waypoint_index}/{len(self.waypoints)}")
         else:
-            requested_thrust = V.createVFromPolar(self.map.getGravity().getDistance() / 2, -90)
+            requested_thrust = V.createVFromPolar(self.map.getGravity().getDistance() * self.DESCENT_THRUST_FRACTION, Lander.UPRIGHT_ANGLE)
         self.throttle = requested_thrust.getDistance()
         self.theta = requested_thrust.getDegrees()
 
     def moveToPoint(self, waypoint, dt, target_velocity, cruise_speed):
-        if cruise_speed == -1:
-            cruise_speed = 10
-        target_thrust = self.getFinalState(V.createVFromPolar(10, -self.lander.getVelocity().getDegrees()))
+        if cruise_speed == self.DEFAULT_SPEED_REQUEST:
+            cruise_speed = self.DEFAULT_CRUISE_SPEED
+        target_thrust = self.getFinalState(V.createVFromPolar(self.TURN_ESTIMATE_ACCELERATION, -self.lander.getVelocity().getDegrees()))
         current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
         throttle_difference = target_thrust.getDistance() - current_thrust.getDistance()
         angle_difference = target_thrust.getDegrees() - current_thrust.getDegrees()
         turn_time = max(throttle_difference / Lander.MAX_THROTTLE_ADJUST_RATE,
                         angle_difference / Lander.MAX_ANGLE_CHANGE_RATE)
         turn_distance = self.lander.getVelocity().getDistance() * turn_time
-        deceleration_time = self.lander.getVelocity().getDistance() / 10
-        deceleration_distance = 0.5 * 4 * deceleration_time * deceleration_time
+        deceleration_time = self.lander.getVelocity().getDistance() / self.DECELERATION_TIME_DIVISOR
+        deceleration_distance = 0.5 * self.DECELERATION_DISTANCE_ACCELERATION * deceleration_time * deceleration_time
         estimated_distance = turn_distance + deceleration_distance
         position_difference = waypoint.sub(self.lander.getPosition())
-        if 3 * estimated_distance > position_difference.getDistance():
-            if target_velocity is None and self.lander.getVelocity().getDistance() < 2:
-                return self.moveTowards(V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, 1)
-            return self.moveTowards(V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, 10)
-        return self.moveTowards(V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, 10)
+        if self.TURN_DISTANCE_MULTIPLIER * estimated_distance > position_difference.getDistance():
+            if target_velocity is None and self.lander.getVelocity().getDistance() < self.LOW_SPEED_THRESHOLD:
+                return self.moveTowards(V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, self.LOW_SPEED_ACCELERATION_LIMIT)
+            return self.moveTowards(V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
+        return self.moveTowards(V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
 
     def moveTowards(self, target_velocity, dt, max_acceleration):
         velocity_error = target_velocity.sub(self.lander.getVelocity())
@@ -277,7 +310,7 @@ class Pilot(Player):
         return self.getNextState(velocity_error, dt)
 
     def accTo(self, acceleration, dt):
-        if abs(self.lander.getVelocity().getDegrees() - acceleration.getDegrees()) < 5:
+        if abs(self.lander.getVelocity().getDegrees() - acceleration.getDegrees()) < self.VELOCITY_ALIGNMENT_TOLERANCE:
             next_thrust = self.getNextState(acceleration, dt)
             print(f"out1  {next_thrust}")
             return next_thrust
@@ -294,23 +327,23 @@ class Pilot(Player):
         target_thrust = self.getFinalState(acceleration)
         current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
         thrust_difference = target_thrust.sub(current_thrust)
-        if current_thrust.getDistance(target_thrust) < 0.166:
+        if current_thrust.getDistance(target_thrust) < self.THRUST_MATCH_TOLERANCE:
             return target_thrust
-        return current_thrust.add(V.createVFromPolar(0.1, thrust_difference.getDegrees()))
+        return current_thrust.add(V.createVFromPolar(self.THRUST_ADJUSTMENT, thrust_difference.getDegrees()))
 
     def getFinalState(self, acceleration):
         thrust = None
         candidate_acceleration = acceleration.copy()
         attempt_count = 0
-        while attempt_count < 100:
+        while attempt_count < self.MAX_THRUST_SEARCH_ATTEMPTS:
             thrust = candidate_acceleration.sub(self.map.getGravity())
             thrust = thrust.mult(self.lander.getMass())
             if (candidate_acceleration.getDegrees() == acceleration.getDegrees()
                     and Lander.MIN_THROTTLE <= thrust.getDistance() <= Lander.MAX_THROTTLE
                     and thrust.getDegrees() <= 0):
                 break
-            candidate_acceleration = V.createVFromPolar(candidate_acceleration.getDistance() - 1, acceleration.getDegrees())
+            candidate_acceleration = V.createVFromPolar(candidate_acceleration.getDistance() - self.ACCELERATION_SEARCH_STEP, acceleration.getDegrees())
             attempt_count += 1
-        if thrust.getDistance() < 0.1:
-            return V.createVFromPolar(0.001, -90)
+        if thrust.getDistance() < self.NEAR_ZERO_THRUST:
+            return V.createVFromPolar(self.FALLBACK_THRUST, Lander.UPRIGHT_ANGLE)
         return thrust

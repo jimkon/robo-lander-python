@@ -6,10 +6,11 @@ class Physics:
 
 
 class LanderPhysics(Physics):
+    VEHICLE_MASS = 1
     fuel_mass = 0
 
     def __init__(self, initial_mass, initial_velocity, gravity):
-        self.vehicle_mass = 1
+        self.vehicle_mass = self.VEHICLE_MASS
         self.fuel = 0
         self.mass = initial_mass
         self.velocity = initial_velocity

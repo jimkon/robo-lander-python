@@ -4,7 +4,10 @@ import struct
 from io import BytesIO
 
 
+JAVA_BASE_WIRE_HANDLE = 0x7E0000
 JAVA_MAP_HEADER = b"\xac\xed\x00\x05"
+SERIAL_VERSION_UID_BYTES = 8
+SC_WRITE_METHOD = 0x01
 
 _MAP_CLASSES = {
     "simulator.Map", "misc.V", "misc.Line", "java.util.Vector",
@@ -40,7 +43,7 @@ class _MapReader:
             name = self.utf()
             if name not in _MAP_CLASSES:
                 raise ValueError(f"Unsupported Java map class: {name}")
-            self.read(8)  # serialVersionUID
+            self.read(SERIAL_VERSION_UID_BYTES)
             fields = []
             flags = self.unpack(">B")
             desc = self.remember((name, flags, fields))
@@ -60,7 +63,7 @@ class _MapReader:
         raise ValueError("Expected a Java map class descriptor")
 
     def reference(self):
-        index = self.unpack(">I") - 0x7E0000
+        index = self.unpack(">I") - JAVA_BASE_WIRE_HANDLE
         if not 0 <= index < len(self.handles):
             raise ValueError("Invalid Java map object reference")
         return self.handles[index]
@@ -78,7 +81,7 @@ class _MapReader:
             obj = self.remember({"class": name})
             for kind, field in fields:
                 obj[field] = self.unpack(_PRIMITIVES[kind]) if kind in _PRIMITIVES else self.value()
-            if flags & 1 and self.read(1) != b"x":  # Empty Vector writeObject annotation.
+            if flags & SC_WRITE_METHOD and self.read(1) != b"x":  # Empty Vector writeObject annotation.
                 raise ValueError("Unsupported Java map object annotation")
             return obj
         if tag == b"u":  # TC_ARRAY

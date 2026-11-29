@@ -3,6 +3,7 @@ from concurrent.futures import Future
 from queue import Empty, SimpleQueue
 from threading import Thread
 
+from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
 from .landers import Lander
 from .misc import V
 from .physics import LanderPhysics
@@ -10,7 +11,7 @@ from .physics import LanderPhysics
 
 class Player:
     def __init__(self, lander_ref, map_ref, monitor_ref):
-        self.throttle, self.theta = 0, -90
+        self.throttle, self.theta = 0, Lander.UPRIGHT_ANGLE
         self.lander, self.map, self.monitor = lander_ref, map_ref, monitor_ref
 
     def control(self, dt):
@@ -30,6 +31,16 @@ class Player:
 
 
 class Simulator:
+    INITIAL_FUEL = 1_000_000
+    RESET_FUEL = 100_000
+    KEY_TABLE_SIZE = 256
+    PLANNING_POLL_MS = 50
+    RUNNING_STEP_DELAY_MS = 10
+    PAUSED_STEP_DELAY_MS = 1
+    LANDING_ANGLE_TOLERANCE = 4
+    LANDING_SPEED_LIMIT = 20
+    MANUAL_THROTTLE_REQUEST = 100
+
     def __init__(self, map_ref, root):
         from .gui import Monitor
         from .player import Pilot
@@ -37,9 +48,9 @@ class Simulator:
         self.map = map_ref
         self.dt = 0
         self.paused = True
-        self.keys = [False] * 256
+        self.keys = [False] * self.KEY_TABLE_SIZE
         self.lander = Lander(map_ref.getStartingX(), map_ref.getStartingY(), map_ref.getGravity().getY(),
-                             1000000, LanderPhysics(1, V(0, 0), map_ref.getGravity()), root)
+                             self.INITIAL_FUEL, LanderPhysics(LanderPhysics.VEHICLE_MASS, V(0, 0), map_ref.getGravity()), root)
         map_ref.checkCollision(self.lander.getCollisionPoints())
         self.monitor = Monitor(root, self.lander, map_ref)
         root.bind("<KeyPress>", self.keyPressed)
@@ -60,7 +71,7 @@ class Simulator:
                 planned.set_result(player)
 
         Thread(target=plan_route, daemon=True).start()
-        root.after(50, self.finishPlanning, messages, planned)
+        root.after(self.PLANNING_POLL_MS, self.finishPlanning, messages, planned)
 
     def finishPlanning(self, messages, planned):
         done = planned.done()
@@ -72,7 +83,7 @@ class Simulator:
             self.monitor.printConsoleMessage(message)
         root = self.monitor.root
         if not done:
-            root.after(50, self.finishPlanning, messages, planned)
+            root.after(self.PLANNING_POLL_MS, self.finishPlanning, messages, planned)
             return
         try:
             self.player = planned.result()
@@ -89,12 +100,12 @@ class Simulator:
         self.startSimulation()
 
     def startSimulation(self):
-        self.last_step_time = time.monotonic_ns() // 1_000_000
+        self.last_step_time = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
         self.monitor.root.after(0, self.step)
 
     def step(self):
-        now = time.monotonic_ns() // 1_000_000
-        self.dt = (now - self.last_step_time) / 1000
+        now = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
+        self.dt = (now - self.last_step_time) / MILLISECONDS_PER_SECOND
         self.last_step_time = now
         if not self.paused:
             self.player.control(self.dt)
@@ -103,26 +114,27 @@ class Simulator:
             self.lander.move(self.dt)
             self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
             if self.map.checkCollision(self.lander.getCollisionPoints()):
-                if (-94 < self.lander.getTheta() < -86
-                        and self.lander.getVelocity().getDistance() < 20
+                if (abs(self.lander.getTheta() - Lander.UPRIGHT_ANGLE) < self.LANDING_ANGLE_TOLERANCE
+                        and self.lander.getVelocity().getDistance() < self.LANDING_SPEED_LIMIT
                         and self.map.checkIfClosestLineIsHorizontal()):
                     self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
                 else:
                     self.monitor.printConsoleMessage("YOU CRASHED")
                 self.paused = True
-        self.monitor.root.after(10 if not self.paused else 1, self.step)
+        self.monitor.root.after(self.PAUSED_STEP_DELAY_MS if self.paused else self.RUNNING_STEP_DELAY_MS,
+                                self.step)
 
     def keyAction(self):
         if self.keys[ord("w")]:
-            self.lander.setThrottle(100, self.dt)
+            self.lander.setThrottle(self.MANUAL_THROTTLE_REQUEST, self.dt)
         elif self.keys[ord("s")]:
-            self.lander.setThrottle(-100, self.dt)
+            self.lander.setThrottle(-self.MANUAL_THROTTLE_REQUEST, self.dt)
         else:
             self.lander.setThrottle(0, self.dt)
         if self.keys[ord("a")]:
-            self.lander.setTheta(-180, self.dt)
+            self.lander.setTheta(Lander.UPRIGHT_ANGLE - Lander.MAX_ABS_ANGLE, self.dt)
         elif self.keys[ord("d")]:
-            self.lander.setTheta(0, self.dt)
+            self.lander.setTheta(Lander.UPRIGHT_ANGLE + Lander.MAX_ABS_ANGLE, self.dt)
         else:
             self.lander.setTheta(self.lander.getTheta(), self.dt)
 
@@ -139,14 +151,14 @@ class Simulator:
         if self.keys[ord("r")] and self.paused:
             self.monitor.printConsoleMessage("UNPAUSE")
             self.monitor.root.title(self.monitor.TITLE)
-            self.last_step_time = time.monotonic_ns() // 1_000_000
+            self.last_step_time = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
             self.paused = False
         if self.keys[ord("n")]:
             self.lander.setPosition(V(self.map.getStartingX(), self.map.getStartingY()))
-            self.lander.setTheta(-90, -1)
-            self.lander.setFuel(100000)
+            self.lander.setTheta(Lander.UPRIGHT_ANGLE, Lander.APPLY_IMMEDIATELY)
+            self.lander.setFuel(self.RESET_FUEL)
             self.lander.setIdle()
-            self.lander.setThrottle(0, -1)
+            self.lander.setThrottle(0, Lander.APPLY_IMMEDIATELY)
             self.map.checkCollision(self.lander.getCollisionPoints())
             self.monitor.root.title(self.monitor.TITLE + "  PAUSED")
             self.paused = True

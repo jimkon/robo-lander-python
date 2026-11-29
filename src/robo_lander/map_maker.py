@@ -3,22 +3,34 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
+from .constants import MAP_HEIGHT, MAP_WIDTH
 from .misc import Line, V
 from .paths import MAPS_DIR
 from .maps import Map
 
 
 class MapMaker(tk.Canvas):
+    DEFAULT_SPAWN = (30, 30)
+    DEFAULT_GRAVITY = (0, 10)
+    HIDDEN_SPAWN_COORDINATE = -1
+    SPAWN_MARKER_RADIUS = 3
+    GRAVITY_LABEL_POSITION = (5, 10)
+    CURSOR_LABEL_RIGHT_MARGIN = 50
+    CURSOR_LABEL_TOP_MARGIN = 20
+    CURSOR_LABEL_LEFT_OFFSET = -45
+    CURSOR_LABEL_BELOW_OFFSET = 12
+    LEFT_MOUSE_BUTTON = 1
+    RIGHT_MOUSE_BUTTON = 3
     TITLE = "Map Maker (commands c, s, l, p, g, n)"
 
     def __init__(self, root):
-        super().__init__(root, width=700, height=500, background="black", highlightthickness=0)
+        super().__init__(root, width=MAP_WIDTH, height=MAP_HEIGHT, background="black", highlightthickness=0)
         self.root = root
         self.folderLocation = str(MAPS_DIR) if MAPS_DIR.is_dir() else None
         self.x = self.y = 0
         self.points, self.lines = [], []
-        self.start_x, self.start_y = 30, 30
-        self.gravity = V(0, 10)
+        self.start_x, self.start_y = self.DEFAULT_SPAWN
+        self.gravity = V(*self.DEFAULT_GRAVITY)
         root.title(self.TITLE)
         root.resizable(False, False)
         self.pack()
@@ -36,15 +48,17 @@ class MapMaker(tk.Canvas):
         for line in self.lines:
             self.drawPoints(line.getPoints(), "blue", "white")
         self.drawPoints(self.points, "cyan", "#404040")
-        if self.start_x != -1 and self.start_y != -1:
-            self.create_oval(self.start_x - 3, self.start_y - 3, self.start_x + 3, self.start_y + 3, outline="red")
-        self.create_text(5, 10, text=f"g={self.gravity.getIntX()},{-self.gravity.getIntY()}",
+        if self.HIDDEN_SPAWN_COORDINATE not in (self.start_x, self.start_y):
+            radius = self.SPAWN_MARKER_RADIUS
+            self.create_oval(self.start_x - radius, self.start_y - radius,
+                             self.start_x + radius, self.start_y + radius, outline="red")
+        self.create_text(*self.GRAVITY_LABEL_POSITION, text=f"g={self.gravity.getIntX()},{-self.gravity.getIntY()}",
                          fill="red", anchor="sw")
         color = "#3f3f00"
-        self.create_line(0, self.y, 700, self.y, fill=color)
-        self.create_line(self.x, 0, self.x, 500, fill=color)
-        xOffset = -45 if self.x > 650 else 2
-        yOffset = 12 if self.y < 20 else -2
+        self.create_line(0, self.y, MAP_WIDTH, self.y, fill=color)
+        self.create_line(self.x, 0, self.x, MAP_HEIGHT, fill=color)
+        xOffset = self.CURSOR_LABEL_LEFT_OFFSET if self.x > MAP_WIDTH - self.CURSOR_LABEL_RIGHT_MARGIN else 2
+        yOffset = self.CURSOR_LABEL_BELOW_OFFSET if self.y < self.CURSOR_LABEL_TOP_MARGIN else -2
         self.create_text(self.x + xOffset, self.y + yOffset, text=f"{self.x},{self.y}",
                          fill=color, anchor="sw")
 
@@ -57,9 +71,9 @@ class MapMaker(tk.Canvas):
 
     def mousePressed(self, event):
         self.focus_set()
-        if event.num == 1:
+        if event.num == self.LEFT_MOUSE_BUTTON:
             self.points.append(V(event.x, event.y))
-        elif event.num == 3:
+        elif event.num == self.RIGHT_MOUSE_BUTTON:
             if self.points:
                 self.points.pop()
         else:
@@ -122,7 +136,7 @@ class MapMaker(tk.Canvas):
                 except (ValueError, IndexError):
                     messagebox.showerror("Error", "The string you enter is not a float number", parent=self)
         elif key == "n":
-            self.start_x, self.start_y = 30, 30
-            self.gravity = V(0, 10)
+            self.start_x, self.start_y = self.DEFAULT_SPAWN
+            self.gravity = V(*self.DEFAULT_GRAVITY)
             self.lines, self.points = [], []
             self.paint()
