@@ -12,7 +12,8 @@ def main():
     args = parser.parse_args()
 
     from .gui import create_root
-    from .simulator import Map, Simulator
+    from .simulator import Simulator
+    from robo_lander.maps import Map
 
     if args.command != "map-maker":
         try:

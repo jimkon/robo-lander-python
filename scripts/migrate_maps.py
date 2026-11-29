@@ -4,7 +4,7 @@ from pathlib import Path
 
 from robo_lander.legacy_map import JAVA_MAP_HEADER
 from robo_lander.paths import MAPS_DIR
-from robo_lander.simulator import Map
+from robo_lander.maps import Map
 
 
 def main():

@@ -5,7 +5,7 @@ from tkinter import filedialog, messagebox, simpledialog
 
 from .misc import Line, V
 from .paths import MAPS_DIR
-from .simulator import Map
+from .maps import Map
 
 
 class MapMaker(tk.Canvas):

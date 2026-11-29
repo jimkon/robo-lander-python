@@ -1,5 +1,6 @@
 from .misc import V, java_divide
-from .simulator import Lander, Player
+from .simulator import Player
+from .landers import Lander
 
 
 class AverageDT:
