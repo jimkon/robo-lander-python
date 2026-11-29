@@ -6,18 +6,18 @@ from robo_lander.paths import map_path
 
 
 class Map:
-    def __init__(self, lines=(), g=None, sx=0, sy=0):
+    def __init__(self, lines=(), gravity=None, start_x=0, start_y=0):
         self.lines = []
-        self.g = g
-        self.starting_x, self.starting_y = sx, sy
+        self.gravity = gravity
+        self.starting_x, self.starting_y = start_x, start_y
         self.minx = self.maxx = self.miny = self.maxy = 0
         self.closestLineSegment = None
         for line in lines:
             self.addLine(line)
 
     def checkIfClosestLineIsHorizontal(self):
-        p1, p2 = self.closestLineSegment.getPoints()
-        return p1.getIntY() == p2.getIntY()
+        first_point, second_point = self.closestLineSegment.getPoints()
+        return first_point.getIntY() == second_point.getIntY()
 
     @staticmethod
     def load(path):
@@ -32,10 +32,10 @@ class Map:
 
     def save(self, path):
         data = {
-            "gravity": [self.g.getX(), self.g.getY()],
+            "gravity": [self.gravity.getX(), self.gravity.getY()],
             "start": [self.starting_x, self.starting_y],
             "lines": [
-                {"points": [[p.getX(), p.getY()] for p in line.getPoints()],
+                {"points": [[points.getX(), points.getY()] for points in line.getPoints()],
                  "printDistances": line.printDistances}
                 for line in self.lines
             ],
@@ -48,28 +48,28 @@ class Map:
 
     def getLandingBase(self):
         for line in self.lines:
-            p = line.getPoints()
-            for i in range(len(p) - 1):
-                if p[i].getIntY() == p[i + 1].getIntY():
-                    return Line(p[i], p[i + 1])
+            points = line.getPoints()
+            for i in range(len(points) - 1):
+                if points[i].getIntY() == points[i + 1].getIntY():
+                    return Line(points[i], points[i + 1])
         return None
 
-    def getG(self):
-        return self.g
+    def getGravity(self):
+        return self.gravity
 
-    def setG(self, g):
-        self.g = g
+    def setGravity(self, gravity):
+        self.gravity = gravity
 
-    def getStarting_x(self):
+    def getStartingX(self):
         return self.starting_x
 
-    def setStarting_x(self, starting_x):
+    def setStartingX(self, starting_x):
         self.starting_x = starting_x
 
-    def getStarting_y(self):
+    def getStartingY(self):
         return self.starting_y
 
-    def setStarting_y(self, starting_y):
+    def setStartingY(self, starting_y):
         self.starting_y = starting_y
 
     def setPrintDistances(self, printDistances):
@@ -90,8 +90,8 @@ class Map:
 
     def draw(self, canvas, scaleX, scaleY, x, y):
         if self.closestLineSegment is not None:
-            p1, p2 = self.closestLineSegment.getPoints()
-            canvas.create_line(p1.getIntX(), p1.getIntY(), p2.getIntX(), p2.getIntY(), fill="red")
+            first_point, second_point = self.closestLineSegment.getPoints()
+            canvas.create_line(first_point.getIntX(), first_point.getIntY(), second_point.getIntX(), second_point.getIntY(), fill="red")
 
     def getWidth(self):
         return self.maxx - self.minx
@@ -99,13 +99,13 @@ class Map:
     def getHeight(self):
         return self.maxy - self.miny
 
-    def checkCollision(self, collisionTable):
-        d = -1
+    def checkCollision(self, collision_points):
+        closest_distance = -1
         for line in self.lines:
-            line.computeDistances(collisionTable)
-            if line.getMinDistance() < d or d == -1:
-                d = line.getMinDistance()
+            line.computeDistances(collision_points)
+            if line.getMinDistance() < closest_distance or closest_distance == -1:
+                closest_distance = line.getMinDistance()
                 self.closestLineSegment = line.getClosestLineSegmentToLander()
-            if line.checkForDistanceEqualsToZero():
+            if line.hasContact():
                 return True
         return False

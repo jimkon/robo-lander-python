@@ -9,9 +9,9 @@ from .physics import LanderPhysics
 
 
 class Player:
-    def __init__(self, lref, mref, monref):
+    def __init__(self, lander_ref, map_ref, monitor_ref):
         self.throttle, self.theta = 0, -90
-        self.lander, self.map, self.monitor = lref, mref, monref
+        self.lander, self.map, self.monitor = lander_ref, map_ref, monitor_ref
 
     def control(self, dt):
         raise NotImplementedError
@@ -22,26 +22,26 @@ class Player:
     def getTheta(self):
         return self.theta
 
-    def printConsoleMessage(self, s):
-        self.monitor.printConsoleMessage(s)
+    def printConsoleMessage(self, message):
+        self.monitor.printConsoleMessage(message)
 
-    def printErrorMessage(self, s):
-        self.monitor.printErrorMessage(s)
+    def printErrorMessage(self, message):
+        self.monitor.printErrorMessage(message)
 
 
 class Simulator:
-    def __init__(self, m, root):
+    def __init__(self, map_ref, root):
         from .gui import Monitor
         from .player import Pilot
 
-        self.map = m
+        self.map = map_ref
         self.dt = 0
         self.paused = True
         self.keys = [False] * 256
-        self.lander = Lander(m.getStarting_x(), m.getStarting_y(), m.getG().getY(),
-                             1000000, LanderPhysics(1, V(0, 0), m.getG()), root)
-        m.checkCollision(self.lander.getCollosionTable())
-        self.monitor = Monitor(root, self.lander, m)
+        self.lander = Lander(map_ref.getStartingX(), map_ref.getStartingY(), map_ref.getGravity().getY(),
+                             1000000, LanderPhysics(1, V(0, 0), map_ref.getGravity()), root)
+        map_ref.checkCollision(self.lander.getCollisionPoints())
+        self.monitor = Monitor(root, self.lander, map_ref)
         root.bind("<KeyPress>", self.keyPressed)
         root.bind("<KeyRelease>", self.keyReleased)
         root.focus_set()
@@ -53,7 +53,7 @@ class Simulator:
 
         def plan_route():
             try:
-                player = Pilot(self.lander, m, self.monitor, messages.put)
+                player = Pilot(self.lander, map_ref, self.monitor, messages.put)
             except Exception as exc:
                 planned.set_exception(exc)
             else:
@@ -81,7 +81,7 @@ class Simulator:
             self.monitor.printConsoleMessage("Route planning failed. See Errors for details.")
             self.monitor.printErrorMessage(f"{type(exc).__name__}: {exc}")
             return
-        self.plannerWindow = self.player.pp.showMap(root)
+        self.plannerWindow = self.player.path_planner.showMap(root)
         root.title(self.monitor.TITLE + "  PAUSED")
         self.monitor.printConsoleMessage("Press R to start the simulation.")
         root.after_idle(root.lift)
@@ -89,24 +89,24 @@ class Simulator:
         self.startSimulation()
 
     def startSimulation(self):
-        self.lastTime = time.monotonic_ns() // 1_000_000
+        self.last_step_time = time.monotonic_ns() // 1_000_000
         self.monitor.root.after(0, self.step)
 
     def step(self):
         now = time.monotonic_ns() // 1_000_000
-        self.dt = (now - self.lastTime) / 1000
-        self.lastTime = now
+        self.dt = (now - self.last_step_time) / 1000
+        self.last_step_time = now
         if not self.paused:
             self.player.control(self.dt)
             self.lander.setThrottle(self.player.getThrottle(), self.dt)
             self.lander.setTheta(self.player.getTheta(), self.dt)
             self.lander.move(self.dt)
             self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
-            if self.map.checkCollision(self.lander.getCollosionTable()):
+            if self.map.checkCollision(self.lander.getCollisionPoints()):
                 if (-94 < self.lander.getTheta() < -86
-                        and self.lander.getVel().getDistance() < 20
+                        and self.lander.getVelocity().getDistance() < 20
                         and self.map.checkIfClosestLineIsHorizontal()):
-                    self.monitor.printConsoleMessage("YOU LANDED SUCCESFULLY")
+                    self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
                 else:
                     self.monitor.printConsoleMessage("YOU CRASHED")
                 self.paused = True
@@ -139,15 +139,15 @@ class Simulator:
         if self.keys[ord("r")] and self.paused:
             self.monitor.printConsoleMessage("UNPAUSE")
             self.monitor.root.title(self.monitor.TITLE)
-            self.lastTime = time.monotonic_ns() // 1_000_000
+            self.last_step_time = time.monotonic_ns() // 1_000_000
             self.paused = False
         if self.keys[ord("n")]:
-            self.lander.setPos(V(self.map.getStarting_x(), self.map.getStarting_y()))
+            self.lander.setPosition(V(self.map.getStartingX(), self.map.getStartingY()))
             self.lander.setTheta(-90, -1)
             self.lander.setFuel(100000)
             self.lander.setIdle()
             self.lander.setThrottle(0, -1)
-            self.map.checkCollision(self.lander.getCollosionTable())
+            self.map.checkCollision(self.lander.getCollisionPoints())
             self.monitor.root.title(self.monitor.TITLE + "  PAUSED")
             self.paused = True
 

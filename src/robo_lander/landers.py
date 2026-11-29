@@ -17,7 +17,7 @@ class Lander:
     CRAFT = None
     COLLISION = None
 
-    def __init__(self, x, y, th, fuel, lp, master=None):
+    def __init__(self, x, y, initial_throttle, fuel, physics, master=None):
         if Lander.CRAFT is None:
             image = tk.PhotoImage(master=master, file=str(sprite_path("lander.png")))
             Lander.LANDER_WIDTH = image.width()
@@ -31,48 +31,48 @@ class Lander:
                 [image.transparency_get(i, j) or image.get(i, j) != (0, 0, 0)
                  for j in range(image.height())] for i in range(image.width())
             ]
-        self.setPos(V(x, y))
+        self.setPosition(V(x, y))
         self.setTheta(-90, -1)
-        self.setThrottle(th, -1)
-        self.phy = lp
-        self.phy.setFuel(fuel)
+        self.setThrottle(initial_throttle, -1)
+        self.physics = physics
+        self.physics.setFuel(fuel)
 
-    def getCollosionTable(self):
-        temp = []
+    def getCollisionPoints(self):
+        collision_points = []
         x, y = self.pos.getX(), self.pos.getY()
-        w, h = self.getWidth(), self.getHeight()
+        width, height = self.getWidth(), self.getHeight()
         for i in range(len(self.COLLISION)):
             for j in range(len(self.COLLISION[0])):
                 if self.COLLISION[i][j]:
-                    xc, yc = i - (w - 1) / 2, j - (h - 1) / 2
+                    centered_x, centered_y = i - (width - 1) / 2, j - (height - 1) / 2
                     sin = math.sin(math.radians(self.theta + 90))
                     cos = math.cos(math.radians(self.theta + 90))
-                    xn, yn = xc * cos - yc * sin, xc * sin + yc * cos
-                    temp.append(V(xn + x, yn + y))
-        return temp
+                    rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
+                    collision_points.append(V(rotated_x + x, rotated_y + y))
+        return collision_points
 
     def move(self, dt):
-        p = self.getPos()
+        position = self.getPosition()
         force = V.createVFromPolar(self.getThrottle(), self.getTheta())
-        self.setPos(p.add(self.phy.computeDPos(force, dt)))
+        self.setPosition(position.add(self.physics.computeDisplacement(force, dt)))
 
     def setIdle(self):
-        self.phy.setVel(V(0, 0))
+        self.physics.setVelocity(V(0, 0))
 
-    def setFuel(self, d):
-        self.phy.setFuel(d)
+    def setFuel(self, fuel):
+        self.physics.setFuel(fuel)
 
     def getFuel(self):
-        return self.phy.getFuel()
+        return self.physics.getFuel()
 
-    def getPos(self):
+    def getPosition(self):
         return self.pos
 
-    def getAcc(self):
-        return self.phy.getAcc()
+    def getAcceleration(self):
+        return self.physics.getAcceleration()
 
-    def getVel(self):
-        return self.phy.getVel()
+    def getVelocity(self):
+        return self.physics.getVelocity()
 
     def getThrottle(self):
         return self.throttle
@@ -82,55 +82,55 @@ class Lander:
             self.throttle = throttle
         else:
             if throttle > self.throttle:
-                dth = self.MAX_THROTTLE_ADJUST_RATE * dt
-                if throttle - self.throttle < dth:
-                    dth = throttle - self.throttle
+                throttle_change = self.MAX_THROTTLE_ADJUST_RATE * dt
+                if throttle - self.throttle < throttle_change:
+                    throttle_change = throttle - self.throttle
             else:
-                dth = -self.MAX_THROTTLE_REDUCE_RATE * dt
-                if throttle - self.throttle > dth:
-                    dth = throttle - self.throttle
-            self.throttle += dth
+                throttle_change = -self.MAX_THROTTLE_REDUCE_RATE * dt
+                if throttle - self.throttle > throttle_change:
+                    throttle_change = throttle - self.throttle
+            self.throttle += throttle_change
             if self.throttle > 0:
-                self.throttle = min(self.throttle, self.phy.getFuel())
+                self.throttle = min(self.throttle, self.physics.getFuel())
             else:
-                self.throttle = max(self.throttle, -self.phy.getFuel())
+                self.throttle = max(self.throttle, -self.physics.getFuel())
             if self.throttle > 0:
                 self.throttle = min(self.throttle, self.MAX_THROTTLE)
             else:
                 self.throttle = max(self.throttle, self.MIN_THROTTLE)
 
     def setTheta(self, theta, dt):
-        l1, l2 = -90 + self.MAX_ABS_ANGLE, -90 - self.MAX_ABS_ANGLE
-        if theta > l1:
-            theta = l1
-        elif theta < l2:
-            theta = l2
+        maximum_angle, minimum_angle = -90 + self.MAX_ABS_ANGLE, -90 - self.MAX_ABS_ANGLE
+        if theta > maximum_angle:
+            theta = maximum_angle
+        elif theta < minimum_angle:
+            theta = minimum_angle
         if dt == -1:
             self.theta = theta
         else:
             if theta > self.theta:
-                dth = self.MAX_ANGLE_CHANGE_RATE * dt
+                angle_change = self.MAX_ANGLE_CHANGE_RATE * dt
             else:
-                dth = -self.MAX_ANGLE_CHANGE_RATE * dt
-            if abs(theta - self.theta) < abs(dth):
+                angle_change = -self.MAX_ANGLE_CHANGE_RATE * dt
+            if abs(theta - self.theta) < abs(angle_change):
                 self.theta = theta
             else:
-                self.theta += dth
+                self.theta += angle_change
 
     def getTheta(self):
         return self.theta
 
     def getMass(self):
-        return self.phy.getMass()
+        return self.physics.getMass()
 
-    def setPos(self, p):
-        if p is not None:
-            self.pos = p
+    def setPosition(self, position):
+        if position is not None:
+            self.pos = position
 
     def draw(self, canvas, scaleX, scaleY, x, y):
         if x == -1 or y == -1:
-            p = self.getPos()
-            x, y = p.getIntX(), p.getIntY()
+            position = self.getPosition()
+            x, y = position.getIntX(), position.getIntY()
         angle = math.radians(self.getTheta() + 90)
         sin, cos = math.sin(angle), math.cos(angle)
 
@@ -145,9 +145,9 @@ class Lander:
                        transform(px + 1, py + 1), transform(px, py + 1))
             canvas.create_polygon(*(value for corner in corners for value in corner),
                                   fill="white")
-        t_perc = int(20 * self.throttle / self.MAX_THROTTLE)
+        flame_length = int(20 * self.throttle / self.MAX_THROTTLE)
         for start, end in [(-1, 0), (0, 0), (1, 1), (2, 1)]:
-            canvas.create_line(*transform(start, 8), *transform(end, 8 + t_perc), fill="red")
+            canvas.create_line(*transform(start, 8), *transform(end, 8 + flame_length), fill="red")
 
     def getWidth(self):
         return self.LANDER_WIDTH
@@ -156,5 +156,5 @@ class Lander:
         return self.LANDER_HEIGHT
 
     def __str__(self):
-        p = self.getPos()
-        return f"pos={p.getIntX()},{p.getIntY()}  th={self.getTheta()}  v({self.phy.getVel()})"
+        position = self.getPosition()
+        return f"pos={position.getIntX()},{position.getIntY()}  initial_throttle={self.getTheta()}  v({self.physics.getVelocity()})"

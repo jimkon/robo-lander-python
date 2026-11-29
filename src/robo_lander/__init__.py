@@ -17,28 +17,28 @@ def main():
 
     if args.command != "map-maker":
         try:
-            m = Map.load(args.map)
+            loaded_map = Map.load(args.map)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             parser.error(f"could not load map {args.map}: {exc}")
 
     if args.command == "path-planner":
         from .player import PathPlanner
 
-        pp = PathPlanner(m)
+        path_planner = PathPlanner(loaded_map)
         print("initializing map")
-        pp.initMap()
+        path_planner.initMap()
         print("computing field")
-        pp.computeField2()
+        path_planner.computeDistanceField()
         try:
             print("computing path")
-            pp.computePath()
+            path_planner.computePath()
             print("drawing path")
             print("optimizing map")
-            pp.optimizePath()
+            path_planner.optimizePath()
         except (RuntimeError, IndexError):
             pass
         print("done")
-        window = pp.showMap()
+        window = path_planner.showMap()
         window.f.mainloop()
     else:
         root = create_root()
@@ -47,5 +47,5 @@ def main():
 
             MapMaker(root)
         else:
-            Simulator(m, root)
+            Simulator(loaded_map, root)
         root.mainloop()

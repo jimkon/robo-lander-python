@@ -6,19 +6,19 @@ class Physics:
 
 
 class LanderPhysics(Physics):
-    fuelMass = 0
+    fuel_mass = 0
 
-    def __init__(self, m, vel0, g):
-        self.vehMass = 1
+    def __init__(self, initial_mass, initial_velocity, gravity):
+        self.vehicle_mass = 1
         self.fuel = 0
-        self.mass = m
-        self.vel = vel0
-        self.g = g
-        self.acc = V(0, 0)
+        self.mass = initial_mass
+        self.velocity = initial_velocity
+        self.gravity = gravity
+        self.acceleration = V(0, 0)
         self.dt = 0
 
-    def getAcc(self):
-        return self.acc
+    def getAcceleration(self):
+        return self.acceleration
 
     def getFuel(self):
         return self.fuel
@@ -26,19 +26,19 @@ class LanderPhysics(Physics):
     def setFuel(self, fuel):
         self.fuel = fuel
 
-    def setFuelMass(self, d):
-        LanderPhysics.fuelMass = d
+    def setFuelMass(self, fuel_mass):
+        LanderPhysics.fuel_mass = fuel_mass
 
-    def computeDPos(self, throttleForce, dt):
+    def computeDisplacement(self, thrust, dt):
         if dt == 0:
             return V(0, 0)
-        self.mass = self.vehMass + self.fuel * self.fuelMass
-        self.acc = self.g.add(throttleForce.mult(java_divide(1, self.mass)))
-        dv = self.acc.mult(dt)
-        self.vel = self.vel.add(dv)
-        fuelconsumption = throttleForce.getDistance() * dt
-        self.fuel -= fuelconsumption
-        return self.vel.mult(dt)
+        self.mass = self.vehicle_mass + self.fuel * self.fuel_mass
+        self.acceleration = self.gravity.add(thrust.mult(java_divide(1, self.mass)))
+        velocity_change = self.acceleration.mult(dt)
+        self.velocity = self.velocity.add(velocity_change)
+        fuel_consumption = thrust.getDistance() * dt
+        self.fuel -= fuel_consumption
+        return self.velocity.mult(dt)
 
     def getMass(self):
         return self.mass
@@ -46,8 +46,8 @@ class LanderPhysics(Physics):
     def setMass(self, mass):
         self.mass = mass
 
-    def getVel(self):
-        return self.vel
+    def getVelocity(self):
+        return self.velocity
 
-    def setVel(self, vel):
-        self.vel = vel
+    def setVelocity(self, velocity):
+        self.velocity = velocity

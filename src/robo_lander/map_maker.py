@@ -17,8 +17,8 @@ class MapMaker(tk.Canvas):
         self.folderLocation = str(MAPS_DIR) if MAPS_DIR.is_dir() else None
         self.x = self.y = 0
         self.points, self.lines = [], []
-        self.sx, self.sy = 30, 30
-        self.g = V(0, 10)
+        self.start_x, self.start_y = 30, 30
+        self.gravity = V(0, 10)
         root.title(self.TITLE)
         root.resizable(False, False)
         self.pack()
@@ -36,9 +36,9 @@ class MapMaker(tk.Canvas):
         for line in self.lines:
             self.drawPoints(line.getPoints(), "blue", "white")
         self.drawPoints(self.points, "cyan", "#404040")
-        if self.sx != -1 and self.sy != -1:
-            self.create_oval(self.sx - 3, self.sy - 3, self.sx + 3, self.sy + 3, outline="red")
-        self.create_text(5, 10, text=f"g={self.g.getIntX()},{-self.g.getIntY()}",
+        if self.start_x != -1 and self.start_y != -1:
+            self.create_oval(self.start_x - 3, self.start_y - 3, self.start_x + 3, self.start_y + 3, outline="red")
+        self.create_text(5, 10, text=f"g={self.gravity.getIntX()},{-self.gravity.getIntY()}",
                          fill="red", anchor="sw")
         color = "#3f3f00"
         self.create_line(0, self.y, 700, self.y, fill=color)
@@ -84,8 +84,8 @@ class MapMaker(tk.Canvas):
                 try:
                     if len(self.points) > 1:
                         self.lines.append(Line(self.points))
-                    m = Map(self.lines, self.g, self.sx, self.sy)
-                    m.save(path)
+                    map_to_save = Map(self.lines, self.gravity, self.start_x, self.start_y)
+                    map_to_save.save(path)
                     self.folderLocation = str(Path(path).parent)
                 except OSError as exc:
                     messagebox.showerror("Error", f"An error has occured while saving to {path}\n{exc}",
@@ -95,18 +95,18 @@ class MapMaker(tk.Canvas):
             path = filedialog.askopenfilename(parent=self, initialdir=self.folderLocation)
             if path:
                 try:
-                    m = Map.load(path)
-                    self.lines = m.getLines()
+                    loaded_map = Map.load(path)
+                    self.lines = loaded_map.getLines()
                     self.points = []
-                    self.sx, self.sy = m.getStarting_x(), m.getStarting_y()
-                    self.g = m.getG()
+                    self.start_x, self.start_y = loaded_map.getStartingX(), loaded_map.getStartingY()
+                    self.gravity = loaded_map.getGravity()
                     self.paint()
                 except (OSError, ValueError, KeyError, TypeError) as exc:
                     messagebox.showerror("Error", f"An error has occured while loading {path}\n{exc}",
                                          parent=self)
                     traceback.print_exc()
         elif key == "p":
-            self.sx, self.sy = self.x, self.y
+            self.start_x, self.start_y = self.x, self.y
             self.paint()
         elif key == "g":
             while True:
@@ -115,14 +115,14 @@ class MapMaker(tk.Canvas):
                 if word is None:
                     break
                 try:
-                    temp = word.split(" ")
-                    self.g = V(float(temp[0]), -float(temp[1]))
+                    components = word.split(" ")
+                    self.gravity = V(float(components[0]), -float(components[1]))
                     self.paint()
                     break
                 except (ValueError, IndexError):
                     messagebox.showerror("Error", "The string you enter is not a float number", parent=self)
         elif key == "n":
-            self.sx, self.sy = 30, 30
-            self.g = V(0, 10)
+            self.start_x, self.start_y = 30, 30
+            self.gravity = V(0, 10)
             self.lines, self.points = [], []
             self.paint()

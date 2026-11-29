@@ -30,12 +30,12 @@ class Drawable(Protocol):
 
 
 class Display(tk.Canvas):
-    def __init__(self, master, w, h):
+    def __init__(self, master, width, height):
         super().__init__(master, background="black", highlightthickness=0)
         self.drawables = []
-        self.setSize(w, h)
+        self.setSize(width, height)
         self.BACKGROUND_COLOR = "black"
-        self.preferref_refresh_rate = 60
+        self.preferred_refresh_rate = 60
         self.threadIsRunning = False
         self.scaleX = self.scaleY = 1
         self.drawFPS, self.drawInMiddle = True, False
@@ -56,11 +56,11 @@ class Display(tk.Canvas):
     def stop(self):
         self.threadIsRunning = False
 
-    def setPreferredRefreshRate(self, prr):
-        self.preferref_refresh_rate = prr
+    def setPreferredRefreshRate(self, refresh_rate):
+        self.preferred_refresh_rate = refresh_rate
 
     def getPreferredRefreshRate(self):
-        return self.preferref_refresh_rate
+        return self.preferred_refresh_rate
 
     def addDrawable(self, d):
         self.drawables.append(d)
@@ -72,9 +72,9 @@ class Display(tk.Canvas):
     def deleteDrawables(self):
         self.drawables = []
 
-    def setSize(self, w, h):
-        self.panel_width, self.panel_height = w, h
-        self.configure(width=w, height=h)
+    def setSize(self, width, height):
+        self.panel_width, self.panel_height = width, height
+        self.configure(width=width, height=height)
 
     def setScale(self, x, y):
         self.scaleX, self.scaleY = x, y
@@ -145,8 +145,8 @@ class Console(tk.Frame):
         self.pack_propagate(False)
         tabs = ttk.Notebook(self)
         tabs.pack(fill="both", expand=True)
-        self.txtConsole = self.addTab(tabs, "Console", "black")
-        self.txtErrors = self.addTab(tabs, "Errors", "red")
+        self.console_text = self.addTab(tabs, "Console", "black")
+        self.errors_text = self.addTab(tabs, "Errors", "red")
 
     def addTab(self, tabs, title, color):
         panel = tk.Frame(tabs)
@@ -159,24 +159,24 @@ class Console(tk.Frame):
         scroll.configure(command=text.yview)
         return text
 
-    def addConsoleMessage(self, s):
-        self.append(self.txtConsole, s)
+    def addConsoleMessage(self, message):
+        self.append(self.console_text, message)
 
-    def addErrorMessage(self, s):
-        self.append(self.txtErrors, s)
+    def addErrorMessage(self, message):
+        self.append(self.errors_text, message)
 
-    def append(self, text, s):
+    def append(self, text, message):
         text.configure(state="normal")
-        text.insert("end", s)
+        text.insert("end", message)
         text.configure(state="disabled")
         text.see("end")
         self.update_idletasks()
 
-    def addConsoleLine(self, s):
-        self.addConsoleMessage("\n" + s)
+    def addConsoleLine(self, message):
+        self.addConsoleMessage("\n" + message)
 
-    def addErrorLine(self, s):
-        self.addErrorMessage("\n" + s)
+    def addErrorLine(self, message):
+        self.addErrorMessage("\n" + message)
 
 
 class MyLabel(tk.Label):
@@ -189,49 +189,49 @@ class MyLabel(tk.Label):
 
 
 class Info(tk.Frame):
-    def __init__(self, master, w, h, lander):
-        super().__init__(master, width=w, height=h)
-        self.width, self.height = w, h
-        self.lander_ref = lander
-        self.disp = None
+    def __init__(self, master, width, height, lander):
+        super().__init__(master, width=width, height=height)
+        self.width, self.height = width, height
+        self.lander = lander
+        self.preview = None
         panel = tk.Frame(self)
-        panel.place(x=0, y=h // 3, width=w, height=2 * h // 3)
-        for attr, label, x, y, width in (
+        panel.place(x=0, y=height // 3, width=width, height=2 * height // 3)
+        for attr, label, x, y, label_width in (
             ("throttle", "Throttle", 20, 35, 120), ("angle", "Angle", 110, 35, 80),
-            ("posx", "X", 20, 75, 80), ("posy", "Y", w // 2, 75, 80),
-            ("theta", "Angle", 20, 99, 80), ("fuel", "Fuel", w // 2, 99, 100),
-            ("vx", "X", 20, 140, 80), ("vy", "Y", w // 2, 140, 80),
-            ("vd", "D", 20, 160, 80), ("va", "A", w // 2, 160, 80),
-            ("ax", "AccX", 20, 180, 80), ("ay", "AccY", w // 2, 180, 80),
+            ("position_x", "X", 20, 75, 80), ("position_y", "Y", width // 2, 75, 80),
+            ("theta", "Angle", 20, 99, 80), ("fuel", "Fuel", width // 2, 99, 100),
+            ("velocity_x", "X", 20, 140, 80), ("velocity_y", "Y", width // 2, 140, 80),
+            ("speed", "D", 20, 160, 80), ("travel_angle", "A", width // 2, 160, 80),
+            ("acceleration_x", "AccX", 20, 180, 80), ("acceleration_y", "AccY", width // 2, 180, 80),
             ("mass", "Mass", 20, 200, 120),
         ):
             item = MyLabel(panel, label)
-            item.place(x=x, y=y, width=width)
+            item.place(x=x, y=y, width=label_width)
             setattr(self, attr, item)
-        for label, y in (("Contols", 11), ("Current status", 60), ("Velocity", 120)):
+        for label, y in (("Controls", 11), ("Current status", 60), ("Velocity", 120)):
             tk.Label(panel, text=label, foreground="#404040").place(x=10, y=y)
         self.setDrawable(lander)
 
     def getDisplay(self):
-        return self.disp
+        return self.preview
 
     def setDrawable(self, d):
-        if self.disp is not None:
-            self.disp.destroy()
-        self.disp = Display(self, self.width, self.height // 3)
-        self.disp.setDrawFPS(False)
-        self.disp.setScale(2, 2)
-        self.disp.setDrawInMiddle(True)
-        self.disp.addDrawable(d)
-        self.disp.setPreferredRefreshRate(30)
-        self.disp.BACKGROUND_COLOR = "gray"
-        self.disp.place(x=0, y=0)
+        if self.preview is not None:
+            self.preview.destroy()
+        self.preview = Display(self, self.width, self.height // 3)
+        self.preview.setDrawFPS(False)
+        self.preview.setScale(2, 2)
+        self.preview.setDrawInMiddle(True)
+        self.preview.addDrawable(d)
+        self.preview.setPreferredRefreshRate(30)
+        self.preview.BACKGROUND_COLOR = "gray"
+        self.preview.place(x=0, y=0)
 
     def start(self):
-        self.disp.start()
+        self.preview.start()
 
     def update(self):
-        self.setPilotOutput(self.lander_ref.getThrottle(), self.lander_ref.getTheta())
+        self.setPilotOutput(self.lander.getThrottle(), self.lander.getTheta())
         self.setLanderStatus()
 
     def setPilotOutput(self, t, a):
@@ -239,24 +239,24 @@ class Info(tk.Frame):
         self.angle.setValue(a)
 
     def setLanderStatus(self):
-        lander = self.lander_ref
-        self.posx.setValue(lander.getPos().getIntX())
-        self.posy.setValue(lander.getPos().getIntY())
+        lander = self.lander
+        self.position_x.setValue(lander.getPosition().getIntX())
+        self.position_y.setValue(lander.getPosition().getIntY())
         self.theta.setValue(lander.getTheta())
-        self.vx.setValue(lander.getVel().getX())
-        self.vy.setValue(lander.getVel().getY())
-        self.vd.setValue(lander.getVel().getDistance())
-        self.va.setValue(lander.getVel().getDegrees())
-        self.ax.setValue(lander.getAcc().getX())
-        self.ay.setValue(lander.getAcc().getY())
+        self.velocity_x.setValue(lander.getVelocity().getX())
+        self.velocity_y.setValue(lander.getVelocity().getY())
+        self.speed.setValue(lander.getVelocity().getDistance())
+        self.travel_angle.setValue(lander.getVelocity().getDegrees())
+        self.acceleration_x.setValue(lander.getAcceleration().getX())
+        self.acceleration_y.setValue(lander.getAcceleration().getY())
         self.fuel.setValue(lander.getFuel())
-        self.mass.setValue(lander.phy.getMass())
+        self.mass.setValue(lander.getMass())
 
 
 class Monitor:
     TITLE = "Robo Lander Simulator"
 
-    def __init__(self, root, lander, m):
+    def __init__(self, root, lander, map_ref):
         self.root = root
         root.title(self.TITLE)
         root.resizable(False, False)
@@ -270,30 +270,30 @@ class Monitor:
         self.info.pack(side="left")
         self.console = Console(content, 900, 100)
         self.console.pack()
-        self.setLander_Map(lander, m)
+        self.setLander_Map(lander, map_ref)
 
-    def refreshDrawables(self, lander, m):
-        self.info.lander_ref = lander
+    def refreshDrawables(self, lander, map_ref):
+        self.info.lander = lander
         self.display.deleteDrawables()
         self.info.getDisplay().deleteDrawables()
         self.display.addDrawable(lander)
-        self.display.addDrawables(m.getLines())
-        self.display.addDrawable(m)
+        self.display.addDrawables(map_ref.getLines())
+        self.display.addDrawable(map_ref)
         self.info.setDrawable(lander)
 
-    def setLander_Map(self, lander, m):
-        self.refreshDrawables(lander, m)
+    def setLander_Map(self, lander, map_ref):
+        self.refreshDrawables(lander, map_ref)
         self.display.start()
         self.info.start()
 
     def getDisplay(self):
         return self.display
 
-    def updateInfo(self, thr, an):
+    def updateInfo(self, throttle, angle):
         self.info.update()
 
-    def printConsoleMessage(self, s):
-        self.console.addConsoleLine(s)
+    def printConsoleMessage(self, message):
+        self.console.addConsoleLine(message)
 
-    def printErrorMessage(self, s):
-        self.console.addErrorLine(s)
+    def printErrorMessage(self, message):
+        self.console.addErrorLine(message)
