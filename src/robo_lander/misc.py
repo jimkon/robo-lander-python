@@ -1,10 +1,15 @@
 import math
 
 
+JAVA_INT_MIN = -(2 ** 31)
+JAVA_INT_MAX = 2 ** 31 - 1
+UNMEASURED_DISTANCE = -1
+
+
 def java_int(value):
     if math.isnan(value):
         return 0
-    return int(max(-2147483648, min(2147483647, value)))
+    return int(max(JAVA_INT_MIN, min(JAVA_INT_MAX, value)))
 
 
 def java_divide(numerator, denominator):
@@ -16,6 +21,10 @@ def java_divide(numerator, denominator):
 
 
 class V:
+    STRAIGHT_ANGLE = 180
+    RIGHT_ANGLE = 90
+    SEGMENT_ANGLE_TOLERANCE = 0.1
+
     def __init__(self, x, y):
         self.setXY(x, y)
 
@@ -79,17 +88,17 @@ class V:
         return math.degrees(math.acos(cosine)) if -1 <= cosine <= 1 else math.nan
 
     def checkIfBelongsToLine(self, v2, v3):
-        gap = 0.1
         if self == v2 or self == v3:
             return True
         d = self.getDegrees(v2, v3)
-        return 180 - gap < d < 180 + gap
+        return (self.STRAIGHT_ANGLE - self.SEGMENT_ANGLE_TOLERANCE
+                < d < self.STRAIGHT_ANGLE + self.SEGMENT_ANGLE_TOLERANCE)
 
     def getMiddlePoint(self):
         return V.createVFromPolar(self.getDistance() / 2, self.getDegrees())
 
     def getVerticalUnitVector(self):
-        return V.createVFromPolar(1, self.getDegrees() + 90)
+        return V.createVFromPolar(1, self.getDegrees() + self.RIGHT_ANGLE)
 
     @staticmethod
     def getLinePoints(x0, y0, x1=None, y1=None):
@@ -134,17 +143,19 @@ class V:
 
 
 class Line:
-    C = 20
+    DISTANCE_LABEL_OFFSET = 20
+    DISTANCE_OVERLAY_LIMIT = 130
+    CONTACT_DISTANCE = 1
 
     def __init__(self, *points):
         if len(points) == 1 and not isinstance(points[0], V):
             points = tuple(points[0])
         self.points = [None] * len(points)
-        self.dist_lines = [[None, None] for _ in range(len(points) - 1)]
-        self.dist_draw = [[0, 0, -1] for _ in range(len(points) - 1)]
+        self.closest_point_pairs = [[None, None] for _ in range(len(points) - 1)]
+        self.distance_labels = [[0, 0, UNMEASURED_DISTANCE] for _ in range(len(points) - 1)]
         self.minx = self.miny = self.maxx = self.maxy = 0
-        self.closerLine = None
-        self.min_distance = -1
+        self.closest_segment = None
+        self.minimum_distance = UNMEASURED_DISTANCE
         self.printDistances = True
         for i, v in enumerate(points):
             self.addV(v, i)
@@ -153,10 +164,10 @@ class Line:
         return self.points
 
     def getClosestLineSegmentToLander(self):
-        return self.closerLine
+        return self.closest_segment
 
     def getMinDistance(self):
-        return self.min_distance
+        return self.minimum_distance
 
     def getMinx(self):
         return self.minx
@@ -186,32 +197,32 @@ class Line:
         if i >= 1:
             p1, p2 = self.points[i - 1], self.points[i]
             mid = p2.sub(p1).getMiddlePoint().add(p1)
-            p = mid.getVerticalUnitVector().mult(self.C).add(mid)
-            self.dist_draw[i - 1] = [p.getX(), p.getY(), -1]
+            p = mid.getVerticalUnitVector().mult(self.DISTANCE_LABEL_OFFSET).add(mid)
+            self.distance_labels[i - 1] = [p.getX(), p.getY(), UNMEASURED_DISTANCE]
 
     def computeDistances(self, v):
-        self.min_distance = -1
+        self.minimum_distance = UNMEASURED_DISTANCE
         for i in range(len(self.points) - 1):
             p1, p2 = self.points[i], self.points[i + 1]
             closest_lander = closest_line = None
-            mind = -1
+            segment_distance = UNMEASURED_DISTANCE
             for temp in v:
-                cp = temp.getPointClosestToLine(p1, p2)
-                d = cp.getDistance(temp)
-                if mind > d or mind == -1:
-                    mind, closest_lander, closest_line = d, temp, cp
-                    if d < self.min_distance or self.min_distance == -1:
-                        self.min_distance = d
-                        self.closerLine = Line(p1, p2)
+                closest_point = temp.getPointClosestToLine(p1, p2)
+                d = closest_point.getDistance(temp)
+                if segment_distance > d or segment_distance == UNMEASURED_DISTANCE:
+                    segment_distance, closest_lander, closest_line = d, temp, closest_point
+                    if d < self.minimum_distance or self.minimum_distance == UNMEASURED_DISTANCE:
+                        self.minimum_distance = d
+                        self.closest_segment = Line(p1, p2)
             if closest_lander is None or closest_line is None:
                 print("ERROR lander line")
                 raise SystemExit(1)
-            self.dist_lines[i] = [closest_lander, closest_line]
-            self.dist_draw[i][2] = mind
+            self.closest_point_pairs[i] = [closest_lander, closest_line]
+            self.distance_labels[i][2] = segment_distance
 
-    def checkForDistanceEqualsToZero(self):
-        for temp in self.dist_draw:
-            if temp[2] < 1:
+    def hasContact(self):
+        for temp in self.distance_labels:
+            if temp[2] < self.CONTACT_DISTANCE:
                 return True
         return False
 
@@ -223,9 +234,9 @@ class Line:
                                int(p2.getIntX() * scaleX), int(p2.getIntY() * scaleY),
                                fill=color)
             if self.printDistances:
-                tx, ty, distance = self.dist_draw[i]
-                a, b = self.dist_lines[i]
-                if distance < 130 and a is not None and b is not None:
+                tx, ty, distance = self.distance_labels[i]
+                a, b = self.closest_point_pairs[i]
+                if distance < self.DISTANCE_OVERLAY_LIMIT and a is not None and b is not None:
                     canvas.create_text(int(tx), int(ty), text=str(java_int(distance)),
                                        fill=color, anchor="sw")
                     canvas.create_line(a.getIntX(), a.getIntY(), b.getIntX(), b.getIntY(),
