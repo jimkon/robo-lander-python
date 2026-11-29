@@ -4,6 +4,8 @@ The Python simulator runs inside Tkinter's event loop. [`Simulator`](../src/robo
 
 ## Startup and timing
 
+The launcher builds `SimulatorSettings`, `LanderSettings`, and `LanderPhysicsSettings` from [settings.toml](../src/robo_lander/settings.toml) and passes them to the simulator. Code that embeds the simulator can supply its own objects. Each settings class supports `from_toml()` and `from_dict()`, which takes the fields for that section. The simulator passes the lander settings through to the craft and route planner so their dimensions and limits agree.
+
 The `simulate` command loads a map and creates the Tkinter window. The simulator creates the lander at the map's spawn with zero velocity, an angle of −90°, one million units of fuel, and initial throttle equal to the map's vertical gravity component. It checks the initial pose against the terrain to populate the display's collision diagnostics.
 
 The simulator initializes the player in a background thread. Tkinter polls for progress and completion every 50 ms, so the monitor can repaint during initialization. When the player is ready, the simulator opens the route preview, starts the step callbacks in the paused state, and prompts for **R**. If initialization fails, the window title indicates failure and the **Errors** tab shows the exception.
@@ -27,7 +29,7 @@ The callback schedules its next invocation after 10 ms while running and 1 ms wh
 
 Coordinates use the screen convention. **x** increases to the right, **y** increases downward, and angles are measured in degrees from positive **x**. Thus −90° points up, 0° points right, and −180° points left. [`V`](../src/robo_lander/misc.py) stores floating-point components and handles vector math and polar conversion. Drawing and horizontal-contact checks use its integer coordinate helpers, which truncate toward zero and add one if the discarded fraction exceeds 0.5.
 
-During a flight step, throttle moves toward its requested value by up to 10 units per second, then passes through the fuel and throttle limits. The nominal throttle range is 0 to 20. The angle request is clamped to −180° through 0°, and the angle moves toward it by up to 45° per second. Initialization and reset use `Lander.APPLY_IMMEDIATELY` as the time-step argument to apply values immediately.
+During a flight step, throttle moves toward its requested value by up to 10 units per second, then passes through the fuel and throttle limits. The nominal throttle range is 0 to 20. The angle request is clamped to −180° through 0°, and the angle moves toward it by up to 45° per second. Initialization and reset use the lander settings' `apply_immediately` value as the time-step argument to apply values immediately.
 
 `Lander.move(dt)` turns the current throttle and angle into a thrust vector and passes it to `LanderPhysics.computeDisplacement()`. For a nonzero step, the calculation is:
 
@@ -48,7 +50,7 @@ A map supplies the spawn, gravity, and an ordered collection of terrain polyline
 
 Each collision check uses the following geometry.
 
-1. `Lander.getCollisionPoints()` samples the collision sprite at pixels other than opaque black. It centers those points on the craft, rotates them by the difference between `theta` and `Lander.UPRIGHT_ANGLE`, and translates them to the current lander position.
+1. `Lander.getCollisionPoints()` samples the collision sprite at pixels other than opaque black by default. It centers those points on the craft, rotates them by the difference between `theta` and the configured `upright_angle`, and translates them to the current lander position.
 2. For every segment in a terrain polyline, `Line.computeDistances()` projects each craft point onto the segment's supporting line. If the projection falls outside the segment according to the vector helper's endpoint and angle tests, it uses the nearer endpoint. The code stores the nearest craft point, its corresponding terrain point, and their distance for each segment.
 3. `Map.checkCollision()` visits polylines in file order and tracks the shortest distance and its segment among those visited. It returns as soon as a polyline has any segment distance strictly below one pixel. Later polylines are skipped for that check, so ordering can matter where terrain pieces meet.
 
