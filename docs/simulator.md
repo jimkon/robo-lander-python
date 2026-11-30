@@ -77,13 +77,16 @@ The world canvas draws the lander using `lander.png` and shows thrust as a red f
 
 To step without Tkinter, construct a `Lander` with its physics instance and `collision_pixels`, an iterable of active `(x, y)` pixel coordinates measured from the sprite's top left. Pass the map and the lander to `Engine`. The [baseline tests](../tests/test_simulator_step.py) exercise the same update order, physics results, and contact rules with plain geometry and an explicit time step.
 
-## Record a headless flight
+## Flight timelines
+
+Both runners create a timeline by default in the repository's `tmp/timelines/` directory. A run of `maze` writes `maze_temp.json` as a JSON array. The headless runner finalizes it when the run ends, and the desktop runner finalizes it when the window closes. A completed default recording replaces the prior one for the same map.
 
 ```shell
-uv run robo-lander-python simulate-headless maze -o maze-first.jsonl
-uv run robo-lander-python simulate-headless maze -o maze-cached.jsonl
+uv run robo-lander-python simulate-headless maze
+uv run robo-lander-python simulate maze -o maze-desktop.json
+uv run robo-lander-python simulate-headless maze -o maze-headless.jsonl
 ```
 
-The command uses the same autopilot, physics, and collision sprite as the desktop app. It advances without sleeping, using a fixed time step of 0.01 seconds by default. Change it with `--dt`, or set a different `--max-steps` limit. The command stops on contact or when it reaches the step limit.
+The headless command uses the same autopilot, physics, and collision sprite as the desktop app. It advances without sleeping, using a fixed time step of 0.01 seconds by default. Change it with `--dt`, or set a different `--max-steps` limit. The command stops on contact or when it reaches the step limit.
 
-The JSON Lines output starts with the initial state at step zero. Each later line records the step number, simulated time in seconds, requested action, applied flight state, and events. `-o` only names the output file. The commands use different names because the recorder requires a new file for each run. The second command reuses the [saved route](player.md#saved-routes) when it matches the map and lander. Add `--no-load-cached` to force a fresh plan.
+Each timeline starts with the initial state at step zero. Later records contain the step number, simulated time in seconds, requested action, applied flight state, and events. An explicit `-o` path must name a new file. Use a `.jsonl` suffix for the existing one-record-per-line format. Code can also supply a `timeline_logger` to either runner. Route caching is independent of the timeline path.

@@ -93,6 +93,8 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.lander = engine.lander
         simulator.settings = engine.settings
         simulator.monitor = Mock()
+        simulator.timeline_logger = Mock()
+        simulator.simulation_time = 0
         simulator.player = Mock()
         simulator.player.control.return_value = FlightAction(0, -90)
         simulator.last_step_time = 0
@@ -123,6 +125,11 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
         self.assertEqual(simulator.player.control.call_count, 5)
         simulator.monitor.printConsoleMessage.assert_called_once()
+        self.assertEqual(simulator.timeline_logger.record.call_count, 5)
+        action, result, elapsed_time = simulator.timeline_logger.record.call_args.args
+        self.assertEqual(action, FlightAction(0, -90))
+        self.assertEqual(result.events, (StepEvent.LANDED,))
+        self.assertEqual(elapsed_time, 1.25)
 
     def test_landing_angle_and_speed_limits_are_strict(self):
         for angle, speed, landed in (

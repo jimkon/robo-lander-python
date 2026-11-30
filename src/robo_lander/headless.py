@@ -1,6 +1,4 @@
-import json
 import math
-from dataclasses import asdict
 
 from .collision import CollisionDetector
 from .engine import Engine, StepResult
@@ -10,21 +8,24 @@ from .physics import LanderPhysics
 from .player import Pilot
 from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 from .sprites import load_collision_pixels
+from .timeline import TimelineLogger
 
 
 DEFAULT_STEP_SECONDS = 0.01
 DEFAULT_MAX_STEPS = 30_000
 
 
-def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, report=print,
-                 collision_detector: CollisionDetector | None = None):
-    """Fly a map with a fixed time step and write one JSON record per step."""
+def run_headless(map_ref, output_path=None, *, dt, max_steps, load_cached=True, report=print,
+                 collision_detector: CollisionDetector | None = None,
+                 timeline_logger: TimelineLogger | None = None):
+    """Fly a map with a fixed time step and record its timeline."""
     if not math.isfinite(dt) or dt <= 0:
         raise ValueError("dt must be a positive, finite number of seconds")
     if max_steps < 1:
         raise ValueError("max_steps must be at least 1")
-    if output_path.exists():
-        raise FileExistsError(f"Timeline already exists: {output_path}")
+    if timeline_logger is not None and output_path is not None:
+        raise ValueError("Supply either a timeline logger or an output path")
+    logger = timeline_logger if timeline_logger is not None else TimelineLogger.for_map(map_ref.name, output_path)
 
     settings = SimulatorSettings.from_toml()
     lander_settings = LanderSettings.from_toml()
@@ -38,24 +39,15 @@ def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, repor
     )
     engine = Engine(map_ref, lander, settings=settings, collision_detector=collision_detector)
     pilot = Pilot(map_ref, report, lander_settings=lander_settings, load_cached=load_cached)
-    with output_path.open("x", encoding="utf-8") as timeline:
+    try:
         result = StepResult(engine.snapshot())
-        write_frame(timeline, 0, 0, None, result)
+        logger.start(result.state)
         for step in range(1, max_steps + 1):
             action = pilot.control(result.state, dt)
             result = engine.step(action, dt)
-            write_frame(timeline, step, step * dt, action, result)
+            logger.record(action, result, step * dt)
             if result.events:
                 return result.events[0]
-    return "step_limit"
-
-
-def write_frame(timeline, step, simulation_time, action, result):
-    record = {
-        "step": step,
-        "time": simulation_time,
-        "action": asdict(action) if action is not None else None,
-        "state": asdict(result.state),
-        "events": result.events,
-    }
-    timeline.write(json.dumps(record, allow_nan=False) + "\n")
+        return "step_limit"
+    finally:
+        logger.close()

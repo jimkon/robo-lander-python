@@ -11,6 +11,7 @@ from .misc import V
 from .physics import LanderPhysics
 from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 from .sprites import load_collision_pixels
+from .timeline import TimelineLogger
 
 
 class Simulator:
@@ -20,11 +21,18 @@ class Simulator:
     def __init__(self, map_ref, root, *, settings: SimulatorSettings | None = None,
                  lander_settings: LanderSettings | None = None,
                  physics_settings: LanderPhysicsSettings | None = None, load_cached=True,
-                 collision_detector: CollisionDetector | None = None):
+                 collision_detector: CollisionDetector | None = None,
+                 timeline_logger: TimelineLogger | None = None, output_path=None):
         from .gui import Monitor
         from .player import Pilot
 
         self.map = map_ref
+        if timeline_logger is not None and output_path is not None:
+            raise ValueError("Supply either a timeline logger or an output path")
+        self.timeline_logger = (
+            timeline_logger if timeline_logger is not None else TimelineLogger.for_map(map_ref.name, output_path)
+        )
+        self.simulation_time = 0
         self.settings = settings if settings is not None else SimulatorSettings.from_toml()
         self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
         physics_settings = physics_settings if physics_settings is not None else LanderPhysicsSettings.from_toml()
@@ -44,6 +52,7 @@ class Simulator:
         self.monitor.updateCollision(self.engine.refresh_collision())
         root.bind("<KeyPress>", self.keyPressed)
         root.bind("<KeyRelease>", self.keyReleased)
+        root.bind("<Destroy>", self.closeTimeline, add="+")
         root.focus_set()
         self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
         self.player = None
@@ -95,8 +104,18 @@ class Simulator:
         self.startSimulation()
 
     def startSimulation(self):
+        try:
+            self.timeline_logger.start(self.engine.snapshot())
+        except (OSError, ValueError) as exc:
+            self.player = None
+            self.monitor.printErrorMessage(f"Could not start timeline: {exc}")
+            return
         self.last_step_time = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
         self.monitor.root.after(0, self.step)
+
+    def closeTimeline(self, event):
+        if event.widget is self.monitor.root:
+            self.timeline_logger.close()
 
     def step(self):
         now = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
@@ -105,6 +124,8 @@ class Simulator:
         if not self.paused:
             action = self.player.control(self.engine.snapshot(), self.dt)
             result = self.engine.step(action, self.dt)
+            self.simulation_time += self.dt
+            self.timeline_logger.record(action, result, self.simulation_time)
             self.monitor.updateInfo(result.state.throttle, result.state.angle)
             self.monitor.updateCollision(self.engine.last_collision)
             for event in result.events:

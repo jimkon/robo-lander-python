@@ -4,17 +4,19 @@ from pathlib import Path
 
 def main():
     from .headless import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, run_headless
+    from .timeline import TimelineLogger
 
     parser = argparse.ArgumentParser(description="Robo Lander Simulator")
     commands = parser.add_subparsers(dest="command", required=True)
     simulate = commands.add_parser("simulate", help="run the simulator and autopilot")
     simulate.add_argument("map", nargs="?", default="maze2", help="map name or path (default: maze2)")
-    headless = commands.add_parser("simulate-headless", help="fly the map and record a JSON Lines timeline")
+    headless = commands.add_parser("simulate-headless", help="fly the map and record a timeline")
     headless.add_argument("map", nargs="?", default="maze2", help="map name or path (default: maze2)")
-    headless.add_argument("-o", "--output", required=True, type=Path, help="path for the new timeline file")
     headless.add_argument("--dt", type=float, default=DEFAULT_STEP_SECONDS, help="seconds per step (default: %(default)s)")
     headless.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS, help="step limit (default: %(default)s)")
     for command in (simulate, headless):
+        command.add_argument("-o", "--output", type=Path,
+                             help="timeline path (default: tmp/timelines/<map>_temp.json)")
         command.add_argument("--load-cached", action=argparse.BooleanOptionalAction, default=True,
                              help="reuse a saved route when available (enabled by default)")
     commands.add_parser("map-maker", help="open the map editor")
@@ -32,11 +34,12 @@ def main():
 
     if args.command == "simulate-headless":
         try:
-            outcome = run_headless(loaded_map, args.output, dt=args.dt,
-                                   max_steps=args.max_steps, load_cached=args.load_cached)
+            logger = TimelineLogger.for_map(loaded_map.name, args.output)
+            outcome = run_headless(loaded_map, dt=args.dt, max_steps=args.max_steps,
+                                   load_cached=args.load_cached, timeline_logger=logger)
         except (OSError, ValueError, RuntimeError, IndexError) as exc:
             parser.error(str(exc))
-        print(f"Flight ended: {outcome}. Timeline saved to {args.output}")
+        print(f"Flight ended: {outcome}. Timeline saved to {logger.output_path}")
         return
 
     from .gui import DisplayImage, create_root
@@ -69,12 +72,17 @@ def main():
 
             MapMaker(root)
         else:
-            Simulator(
-                loaded_map,
-                root,
-                settings=SimulatorSettings.from_toml(),
-                lander_settings=LanderSettings.from_toml(),
-                physics_settings=LanderPhysicsSettings.from_toml(),
-                load_cached=args.load_cached,
-            )
+            try:
+                Simulator(
+                    loaded_map,
+                    root,
+                    settings=SimulatorSettings.from_toml(),
+                    lander_settings=LanderSettings.from_toml(),
+                    physics_settings=LanderPhysicsSettings.from_toml(),
+                    load_cached=args.load_cached,
+                    output_path=args.output,
+                )
+            except (OSError, ValueError) as exc:
+                root.destroy()
+                parser.error(str(exc))
         root.mainloop()
