@@ -1,27 +1,17 @@
 import math
-import tkinter as tk
+from collections.abc import Iterable
 
-from robo_lander.constants import DRAW_AT_WORLD_POSITION
 from robo_lander.misc import V
-from robo_lander.paths import sprite_path
 from robo_lander.settings import LanderSettings
 
 
 class Lander:
-    def __init__(self, x, y, initial_throttle, fuel, physics, master=None, *,
+    def __init__(self, x, y, initial_throttle, fuel, physics, *,
+                 collision_pixels: Iterable[tuple[int, int]],
                  settings: LanderSettings | None = None):
+        """Create a lander with collision pixels measured from the sprite's top left."""
         self.settings = settings if settings is not None else LanderSettings.from_toml()
-
-        image = tk.PhotoImage(master=master, file=str(sprite_path("lander.png")))
-        self.craft_pixels = [
-            (j, i) for i in range(image.height()) for j in range(image.width())
-            if image.transparency_get(j, i) or image.get(j, i)[0] >= self.settings.sprite_red_threshold
-        ]
-        image = tk.PhotoImage(master=master, file=str(sprite_path("collision-lander.png")))
-        self.collision_mask = [
-            [image.transparency_get(i, j) or image.get(i, j) != self.settings.collision_background_rgb
-             for j in range(image.height())] for i in range(image.width())
-        ]
+        self.collision_pixels = tuple(collision_pixels)
         self.setPosition(V(x, y))
         self.setTheta(self.settings.upright_angle, self.settings.apply_immediately)
         self.setThrottle(initial_throttle, self.settings.apply_immediately)
@@ -32,14 +22,12 @@ class Lander:
         collision_points = []
         x, y = self.pos.getX(), self.pos.getY()
         width, height = self.getWidth(), self.getHeight()
-        for i in range(len(self.collision_mask)):
-            for j in range(len(self.collision_mask[0])):
-                if self.collision_mask[i][j]:
-                    centered_x, centered_y = i - (width - 1) / 2, j - (height - 1) / 2
-                    sin = math.sin(math.radians(self.theta - self.settings.upright_angle))
-                    cos = math.cos(math.radians(self.theta - self.settings.upright_angle))
-                    rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
-                    collision_points.append(V(rotated_x + x, rotated_y + y))
+        angle = math.radians(self.theta - self.settings.upright_angle)
+        sin, cos = math.sin(angle), math.cos(angle)
+        for pixel_x, pixel_y in self.collision_pixels:
+            centered_x, centered_y = pixel_x - (width - 1) / 2, pixel_y - (height - 1) / 2
+            rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
+            collision_points.append(V(rotated_x + x, rotated_y + y))
         return collision_points
 
     def move(self, dt):
@@ -117,29 +105,6 @@ class Lander:
     def setPosition(self, position):
         if position is not None:
             self.pos = position
-
-    def draw(self, canvas, scaleX, scaleY, x, y):
-        if x == DRAW_AT_WORLD_POSITION or y == DRAW_AT_WORLD_POSITION:
-            position = self.getPosition()
-            x, y = position.getIntX(), position.getIntY()
-        angle = math.radians(self.getTheta() - self.settings.upright_angle)
-        sin, cos = math.sin(angle), math.cos(angle)
-
-        def transform(px, py):
-            dx, dy = px * scaleX, py * scaleY
-            return x + dx * cos - dy * sin, y + dx * sin + dy * cos
-
-        for j, i in self.craft_pixels:
-            px = j - (self.getWidth() - 1) // 2
-            py = i - (self.getHeight() - 1) // 2
-            corners = (transform(px, py), transform(px + 1, py),
-                       transform(px + 1, py + 1), transform(px, py + 1))
-            canvas.create_polygon(*(value for corner in corners for value in corner),
-                                  fill="white")
-        flame_length = int(self.settings.max_flame_length * self.throttle / self.settings.max_throttle)
-        for start, end in self.settings.flame_strokes:
-            canvas.create_line(*transform(start, self.settings.flame_origin_y),
-                               *transform(end, self.settings.flame_origin_y + flame_length), fill="red")
 
     def getWidth(self):
         return self.settings.lander_width

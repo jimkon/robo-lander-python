@@ -1,34 +1,31 @@
 import json
 
 from robo_lander.legacy_map import read_java_map, JAVA_MAP_HEADER
-from robo_lander.misc import UNMEASURED_DISTANCE, Line, V
+from robo_lander.misc import Line, V
 from robo_lander.paths import map_path
 
 
 class Map:
-    def __init__(self, lines=(), gravity=None, start_x=0, start_y=0):
+    def __init__(self, lines=(), gravity=None, start_x=0, start_y=0, *, name=None):
         self.lines = []
+        self.name = name
         self.gravity = gravity
         self.starting_x, self.starting_y = start_x, start_y
         self.minx = self.maxx = self.miny = self.maxy = 0
-        self.closestLineSegment = None
         for line in lines:
             self.addLine(line)
 
-    def checkIfClosestLineIsHorizontal(self):
-        first_point, second_point = self.closestLineSegment.getPoints()
-        return first_point.getIntY() == second_point.getIntY()
-
     @staticmethod
     def load(path):
-        raw = map_path(path).read_bytes()
+        source = map_path(path)
+        raw = source.read_bytes()
         data = read_java_map(raw) if raw.startswith(JAVA_MAP_HEADER) else json.loads(raw)
         lines = []
         for entry in data["lines"]:
             line = Line(V(*point) for point in entry["points"])
             line.setPrintDistances(entry["printDistances"])
             lines.append(line)
-        return Map(lines, V(*data["gravity"]), *data["start"])
+        return Map(lines, V(*data["gravity"]), *data["start"], name=source.name)
 
     def save(self, path):
         data = {
@@ -88,24 +85,8 @@ class Map:
         if line.getMiny() > self.miny:
             self.miny = line.getMiny()
 
-    def draw(self, canvas, scaleX, scaleY, x, y):
-        if self.closestLineSegment is not None:
-            first_point, second_point = self.closestLineSegment.getPoints()
-            canvas.create_line(first_point.getIntX(), first_point.getIntY(), second_point.getIntX(), second_point.getIntY(), fill="red")
-
     def getWidth(self):
         return self.maxx - self.minx
 
     def getHeight(self):
         return self.maxy - self.miny
-
-    def checkCollision(self, collision_points):
-        closest_distance = UNMEASURED_DISTANCE
-        for line in self.lines:
-            line.computeDistances(collision_points)
-            if line.getMinDistance() < closest_distance or closest_distance == UNMEASURED_DISTANCE:
-                closest_distance = line.getMinDistance()
-                self.closestLineSegment = line.getClosestLineSegmentToLander()
-            if line.hasContact():
-                return True
-        return False

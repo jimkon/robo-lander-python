@@ -1,7 +1,25 @@
+import json
+import tempfile
+from hashlib import sha256
+from pathlib import Path
+
 from .constants import MAP_HEIGHT, MAP_WIDTH
+from .engine import FlightAction, FlightState
 from .misc import V, java_divide
-from .simulator import Player
+from .paths import PROJECT_DIR
 from .settings import LanderSettings
+
+
+PATH_PLAN_CACHE_DIR = PROJECT_DIR / "tmp" / "pathplans"
+
+
+class Player:
+    def __init__(self, map_ref, report):
+        self.map = map_ref
+        self.report = report
+
+    def control(self, state: FlightState, elapsed_time: float) -> FlightAction:
+        raise NotImplementedError
 
 
 class AverageDT:
@@ -26,7 +44,7 @@ class PathPlanner:
     GOAL = 0
     PATH = 0x00FFFF00
     UNDEFINED = -1
-    SAFETY_GAP = 0
+    CACHE_VERSION = 1
     WIDTH, HEIGHT = MAP_WIDTH, MAP_HEIGHT
     DIAGONAL_STEP_COST = 1.414
     STEP_COSTS = (
@@ -39,7 +57,7 @@ class PathPlanner:
     ROUTE_COLOR = 0x000FF0F0
     NEIGHBOR_COST_MARGIN = 101
 
-    def __init__(self, map_ref, *, lander_settings: LanderSettings | None = None):
+    def __init__(self, map_ref, *, lander_settings: LanderSettings | None = None, safety_gap=0):
         self.map = map_ref
         self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
         self.start_x, self.start_y = map_ref.getStartingX(), map_ref.getStartingY()
@@ -49,9 +67,72 @@ class PathPlanner:
         p1, p2 = base.getPoints()
         self.goal_x = int((p1.getIntX() + p2.getIntX()) / 2)
         self.goal_y = p1.getIntY()
-        self.minimap = [[self.UNDEFINED] * self.HEIGHT for _ in range(self.WIDTH)]
+        self.safety_gap = safety_gap
+        self.minimap = None
         self.path = [V(self.start_x, self.start_y)]
         self.pathPoints = None
+
+    @staticmethod
+    def cache_path(map_name):
+        return PATH_PLAN_CACHE_DIR / f"{Path(map_name).stem}.json"
+
+    def _cache_fingerprint(self, max_safety_gap):
+        geometry = [
+            [[point.getX(), point.getY()] for point in line.getPoints()]
+            for line in self.map.getLines()
+        ]
+        inputs = (
+            self.CACHE_VERSION, self.WIDTH, self.HEIGHT,
+            self.start_x, self.start_y, geometry,
+            self.lander_settings.lander_width, self.lander_settings.lander_height,
+            max_safety_gap,
+        )
+        return sha256(json.dumps(inputs, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+    def load(self, map_name, *, max_safety_gap):
+        """Load a matching waypoint cache without building the planning grid."""
+        try:
+            data = json.loads(self.cache_path(map_name).read_text(encoding="utf-8"))
+            if data["fingerprint"] != self._cache_fingerprint(max_safety_gap):
+                return False
+            safety_gap = data["safety_gap"]
+            if type(safety_gap) is not int or not -1 <= safety_gap <= max_safety_gap:
+                return False
+            points = data["pathPoints"]
+            if not isinstance(points, list) or not points:
+                return False
+            for x, y in points:
+                if not (0 <= x < self.WIDTH and 0 <= y < self.HEIGHT):
+                    return False
+            if points[0] != [self.start_x, self.start_y]:
+                return False
+        except (OSError, KeyError, TypeError, ValueError):
+            return False
+        self.pathPoints = [V(x, y) for x, y in points]
+        self.safety_gap = safety_gap
+        self.minimap = None
+        return True
+
+    def save(self, map_name, *, max_safety_gap):
+        """Write the finished waypoints and clearance that the pilot used."""
+        path = self.cache_path(map_name)
+        data = {
+            "fingerprint": self._cache_fingerprint(max_safety_gap),
+            "safety_gap": self.safety_gap,
+            "pathPoints": [[point.getX(), point.getY()] for point in self.getPathPoints()],
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_file = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                                     delete=False)
+        temporary_path = Path(temporary_file.name)
+        try:
+            with temporary_file as stream:
+                json.dump(data, stream, indent=2)
+                stream.write("\n")
+            temporary_path.replace(path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+        return path
 
     def cell(self, x, y):
         if not (0 <= x < self.WIDTH and 0 <= y < self.HEIGHT):
@@ -59,7 +140,7 @@ class PathPlanner:
         return self.minimap[x][y]
 
     def computeDistanceField(self):
-        x1, y1 = self.goal_x, self.goal_y - self.lander_settings.lander_height // 2 - self.SAFETY_GAP
+        x1, y1 = self.goal_x, self.goal_y - self.lander_settings.lander_height // 2 - self.safety_gap
         self.cell(x1, y1)
         self.minimap[x1][y1] = self.GOAL
         frontier, next_frontier = [], []
@@ -122,12 +203,8 @@ class PathPlanner:
             for t in segment_points:
                 self.minimap[t.getIntX()][t.getIntY()] = self.ROUTE_COLOR
 
-    def showMap(self, master=None):
-        from .gui import DisplayImage
-
-        return DisplayImage(self.minimap, master)
-
     def initMap(self):
+        self.minimap = [[self.UNDEFINED] * self.HEIGHT for _ in range(self.WIDTH)]
         lines = self.map.getLines()
         half_w = self.lander_settings.lander_width // 2
         half_h = self.lander_settings.lander_height // 2
@@ -137,10 +214,10 @@ class PathPlanner:
                 p1, p2 = points[i], points[i + 1]
                 segment_points = V.getLinePoints(p1, p2)
                 for t in segment_points:
-                    for w in range(-half_w - self.SAFETY_GAP, half_w + self.SAFETY_GAP + 1):
-                        for h in range(-half_h - self.SAFETY_GAP, half_h + self.SAFETY_GAP + 1):
+                    for w in range(-half_w - self.safety_gap, half_w + self.safety_gap + 1):
+                        for h in range(-half_h - self.safety_gap, half_h + self.safety_gap + 1):
                             offset = V(w, h)
-                            if offset.getDistance() <= half_h + self.SAFETY_GAP:
+                            if offset.getDistance() <= half_h + self.safety_gap:
                                 x, y = t.getIntX() + w, t.getIntY() + h
                                 if 0 <= x < self.WIDTH and 0 <= y < self.HEIGHT:
                                     self.minimap[x][y] = self.OBSTACLE
@@ -160,7 +237,7 @@ class PathPlanner:
                     < segment_points[-1].getIntX() - self.lander_settings.lander_width):
                 continue
             for w in range(-half_w, half_w + 1):
-                for h in range(-half_h - self.SAFETY_GAP, 1):
+                for h in range(-half_h - self.safety_gap, 1):
                     x, y = t.getIntX() + w, t.getIntY() + h
                     if 0 <= x < self.WIDTH and 0 <= y < self.HEIGHT:
                         self.minimap[x][y] = self.GOAL
@@ -227,119 +304,140 @@ class Pilot(Player):
     FALLBACK_THRUST = 0.001
     DESCENT_THRUST_FRACTION = 0.5
 
-    def __init__(self, lander_ref, map_ref, monitor_ref, report):
-        super().__init__(lander_ref, map_ref, monitor_ref)
-        self.lander_settings = lander_ref.settings
+    def __init__(self, map_ref, report, *, lander_settings: LanderSettings | None = None,
+                 load_cached=True):
+        super().__init__(map_ref, report)
+        self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
         self.moving_speed = self.DEFAULT_CRUISE_SPEED
         self.c = 0
         self.waypoint_index = 0
-        report("Initializing pilot...")
         self.average_step_time = AverageDT(self.STEP_TIME_WINDOW)
+        report("Initializing pilot...")
         report("Initializing path planner...")
-        report("Path planner: init map, finding max safety gap")
-        while True:
-            self.path_planner = PathPlanner(map_ref, lander_settings=self.lander_settings)
-            report(
-                f"Path planner: trying safety gap->{PathPlanner.SAFETY_GAP}    Please wait..."
-            )
-            self.path_planner.initMap()
-            self.path_planner.computeDistanceField()
-            try:
-                self.path_planner.computePath()
-                self.path_planner.drawPath()
-                self.path_planner.optimizePath()
-                PathPlanner.SAFETY_GAP += 1
-            except (RuntimeError, IndexError):
-                report(f"Path planner: safety gap->{PathPlanner.SAFETY_GAP}  failed ")
-                break
-            if PathPlanner.SAFETY_GAP > self.MAX_SAFETY_GAP:
-                break
-        PathPlanner.SAFETY_GAP -= 1
-        self.path_planner = PathPlanner(map_ref, lander_settings=self.lander_settings)
-        self.path_planner.initMap()
-        report("Path planner: computing field")
-        self.path_planner.computeDistanceField()
-        report("Path planner: computing path")
-        self.path_planner.computePath()
-        self.path_planner.drawPath()
-        report("Path planner: optimizing path")
-        self.path_planner.optimizePath()
+        self.path_planner = self.plan_route(load_cached)
         self.waypoints = self.path_planner.getPathPoints()
-        report(f"Path planner: Done !!! safety gap = {PathPlanner.SAFETY_GAP}")
 
-    def control(self, elapsed_time):
+    def plan_route(self, load_cached):
+        planner = PathPlanner(self.map, lander_settings=self.lander_settings)
+        map_name = self.map.name
+        if map_name and load_cached and planner.load(map_name, max_safety_gap=self.MAX_SAFETY_GAP):
+            self.report(f"Path planner: loaded {planner.cache_path(map_name)}")
+            return planner
+
+        self.report("Path planner: init map, finding max safety gap")
+        final_gap = -1
+        for gap in range(self.MAX_SAFETY_GAP + 1):
+            self.report(f"Path planner: trying safety gap->{gap}    Please wait...")
+            planner = PathPlanner(self.map, lander_settings=self.lander_settings, safety_gap=gap)
+            planner.initMap()
+            planner.computeDistanceField()
+            try:
+                planner.computePath()
+                planner.drawPath()
+                planner.optimizePath()
+            except (RuntimeError, IndexError):
+                self.report(f"Path planner: safety gap->{gap}  failed ")
+                break
+            final_gap = gap
+
+        planner = PathPlanner(self.map, lander_settings=self.lander_settings, safety_gap=final_gap)
+        planner.initMap()
+        self.report("Path planner: computing field")
+        planner.computeDistanceField()
+        self.report("Path planner: computing path")
+        planner.computePath()
+        planner.drawPath()
+        self.report("Path planner: optimizing path")
+        planner.optimizePath()
+        if map_name:
+            try:
+                path = planner.save(map_name, max_safety_gap=self.MAX_SAFETY_GAP)
+            except OSError as exc:
+                self.report(f"Path planner: could not save cache: {exc}")
+            else:
+                self.report(f"Path planner: saved {path}")
+        self.report(f"Path planner: Done !!! safety gap = {final_gap}")
+        return planner
+
+    def control(self, state: FlightState, elapsed_time: float) -> FlightAction:
         self.average_step_time.add(elapsed_time)
         dt = self.average_step_time.getAverage()
         if self.waypoint_index < len(self.waypoints):
-            if self.lander.getPosition().getDistance(self.waypoints[-1]) < self.FINAL_APPROACH_DISTANCE:
+            position = V(*state.position)
+            if position.getDistance(self.waypoints[-1]) < self.FINAL_APPROACH_DISTANCE:
                 self.moving_speed = self.SLOW_CRUISE_SPEED
             point = self.waypoints[self.waypoint_index]
-            target_velocity = V.createVFromPolar(self.APPROACH_SPEED, point.sub(self.lander.getPosition()).getDegrees())
-            requested_thrust = self.moveToPoint(point, dt, target_velocity, self.SLOW_CRUISE_SPEED if PathPlanner.SAFETY_GAP < self.NARROW_GAP_THRESHOLD else self.moving_speed)
-            if point.sub(self.lander.getPosition()).getDistance() < self.WAYPOINT_REACH_DISTANCE:
+            target_velocity = V.createVFromPolar(self.APPROACH_SPEED, point.sub(position).getDegrees())
+            cruise_speed = (
+                self.SLOW_CRUISE_SPEED if self.path_planner.safety_gap < self.NARROW_GAP_THRESHOLD
+                else self.moving_speed
+            )
+            requested_thrust = self.moveToPoint(state, point, dt, target_velocity, cruise_speed)
+            if point.sub(position).getDistance() < self.WAYPOINT_REACH_DISTANCE:
                 self.waypoint_index += 1
-                self.printConsoleMessage(f"{self.waypoint_index}/{len(self.waypoints)}")
-                print(f"{self.waypoint_index}/{len(self.waypoints)}")
+                self.report(f"{self.waypoint_index}/{len(self.waypoints)}")
         else:
             requested_thrust = V.createVFromPolar(self.map.getGravity().getDistance() * self.DESCENT_THRUST_FRACTION, self.lander_settings.upright_angle)
-        self.throttle = requested_thrust.getDistance()
-        self.theta = requested_thrust.getDegrees()
+        return FlightAction(requested_thrust.getDistance(), requested_thrust.getDegrees())
 
-    def moveToPoint(self, waypoint, dt, target_velocity, cruise_speed):
+    def moveToPoint(self, state: FlightState, waypoint, dt, target_velocity, cruise_speed):
         if cruise_speed == self.DEFAULT_SPEED_REQUEST:
             cruise_speed = self.DEFAULT_CRUISE_SPEED
-        target_thrust = self.getFinalState(V.createVFromPolar(self.TURN_ESTIMATE_ACCELERATION, -self.lander.getVelocity().getDegrees()))
-        current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
+        velocity = V(*state.velocity)
+        speed = velocity.getDistance()
+        turn_acceleration = V.createVFromPolar(self.TURN_ESTIMATE_ACCELERATION, -velocity.getDegrees())
+        target_thrust = self.getFinalState(state, turn_acceleration)
+        current_thrust = V.createVFromPolar(state.throttle, state.angle)
         throttle_difference = target_thrust.getDistance() - current_thrust.getDistance()
         angle_difference = target_thrust.getDegrees() - current_thrust.getDegrees()
         turn_time = max(throttle_difference / self.lander_settings.max_throttle_adjust_rate,
                         angle_difference / self.lander_settings.max_angle_change_rate)
-        turn_distance = self.lander.getVelocity().getDistance() * turn_time
-        deceleration_time = self.lander.getVelocity().getDistance() / self.DECELERATION_TIME_DIVISOR
+        turn_distance = speed * turn_time
+        deceleration_time = speed / self.DECELERATION_TIME_DIVISOR
         deceleration_distance = 0.5 * self.DECELERATION_DISTANCE_ACCELERATION * deceleration_time * deceleration_time
         estimated_distance = turn_distance + deceleration_distance
-        position_difference = waypoint.sub(self.lander.getPosition())
+        position_difference = waypoint.sub(V(*state.position))
         if self.TURN_DISTANCE_MULTIPLIER * estimated_distance > position_difference.getDistance():
-            if target_velocity is None and self.lander.getVelocity().getDistance() < self.LOW_SPEED_THRESHOLD:
-                return self.moveTowards(V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, self.LOW_SPEED_ACCELERATION_LIMIT)
-            return self.moveTowards(V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
-        return self.moveTowards(V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
+            if target_velocity is None and speed < self.LOW_SPEED_THRESHOLD:
+                return self.moveTowards(state, V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, self.LOW_SPEED_ACCELERATION_LIMIT)
+            return self.moveTowards(state, V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
+        return self.moveTowards(state, V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
 
-    def moveTowards(self, target_velocity, dt, max_acceleration):
-        velocity_error = target_velocity.sub(self.lander.getVelocity())
+    def moveTowards(self, state: FlightState, target_velocity, dt, max_acceleration):
+        velocity_error = target_velocity.sub(V(*state.velocity))
         if velocity_error.getDistance() > max_acceleration:
-            return self.getNextState(V.createVFromPolar(max_acceleration, velocity_error.getDegrees()), dt)
-        return self.getNextState(velocity_error, dt)
+            return self.getNextState(state, V.createVFromPolar(max_acceleration, velocity_error.getDegrees()), dt)
+        return self.getNextState(state, velocity_error, dt)
 
-    def accTo(self, acceleration, dt):
-        if abs(self.lander.getVelocity().getDegrees() - acceleration.getDegrees()) < self.VELOCITY_ALIGNMENT_TOLERANCE:
-            next_thrust = self.getNextState(acceleration, dt)
+    def accTo(self, state: FlightState, acceleration, dt):
+        if abs(V(*state.velocity).getDegrees() - acceleration.getDegrees()) < self.VELOCITY_ALIGNMENT_TOLERANCE:
+            next_thrust = self.getNextState(state, acceleration, dt)
             print(f"out1  {next_thrust}")
             return next_thrust
-        print(f"current_thrust target_velocity {self.lander.getVelocity()}")
-        velocity_correction = V.createVFromPolar(self.lander.getVelocity().getDistance(), acceleration.getDegrees())
+        print(f"current_thrust target_velocity {V(*state.velocity)}")
+        velocity_correction = V.createVFromPolar(V(*state.velocity).getDistance(), acceleration.getDegrees())
         print(f"wanted target_velocity   {velocity_correction}")
-        velocity_correction = velocity_correction.sub(self.lander.getVelocity())
+        velocity_correction = velocity_correction.sub(V(*state.velocity))
         print(f"wanted-current_thrust   {velocity_correction}")
-        next_thrust = self.getNextState(velocity_correction, dt)
+        next_thrust = self.getNextState(state, velocity_correction, dt)
         print(f"out2  {next_thrust}")
         return next_thrust
 
-    def getNextState(self, acceleration, dt):
-        target_thrust = self.getFinalState(acceleration)
-        current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
+    def getNextState(self, state: FlightState, acceleration, dt):
+        target_thrust = self.getFinalState(state, acceleration)
+        current_thrust = V.createVFromPolar(state.throttle, state.angle)
         thrust_difference = target_thrust.sub(current_thrust)
         if current_thrust.getDistance(target_thrust) < self.THRUST_MATCH_TOLERANCE:
             return target_thrust
         return current_thrust.add(V.createVFromPolar(self.THRUST_ADJUSTMENT, thrust_difference.getDegrees()))
 
-    def getFinalState(self, acceleration):
+    def getFinalState(self, state: FlightState, acceleration):
         thrust = None
         candidate_acceleration = acceleration.copy()
         attempt_count = 0
         while attempt_count < self.MAX_THRUST_SEARCH_ATTEMPTS:
             thrust = candidate_acceleration.sub(self.map.getGravity())
-            thrust = thrust.mult(self.lander.getMass())
+            thrust = thrust.mult(state.mass)
             if (candidate_acceleration.getDegrees() == acceleration.getDegrees()
                     and self.lander_settings.min_throttle <= thrust.getDistance() <= self.lander_settings.max_throttle
                     and thrust.getDegrees() <= self.lander_settings.upright_angle + self.lander_settings.max_abs_angle):

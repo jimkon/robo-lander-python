@@ -14,7 +14,15 @@ The grid describes where the **center of the craft** can go. Widening the walls 
 
 The distance field works backward from the pad. The planner starts with zero-cost cells in the approach area and passes their costs outward, updating a cell whenever it finds a cheaper way back to the goal. Around a wall, the nearby cells on the far side get their costs via a route around the wall. That gives the forward walk a way to choose which direction to go even when the pad is out of sight. The grid walk can leave many small turns, so the shortcut pass tests straight lines that would let it skip several of those turns at once.
 
+### Saved routes
+
+For a named map, the pilot saves the final waypoints and safety gap under the repository's `tmp/pathplans/` directory. For example, `maze` uses `tmp/pathplans/maze.json`. The desktop and headless commands reuse a matching cache by default. A cache hit skips the planning grid, and the desktop opens directly to the paused flight view. A missing, unreadable, or stale cache triggers a fresh plan. Changing the map's spawn or terrain or the lander's dimensions invalidates the cache.
+
+Use `--no-load-cached` to run the planner again and refresh the saved route. The standalone `path-planner` command always builds and shows its grid.
+
 ## Flying the route
+
+The runner calls `Pilot.control(state, dt)` with a flight snapshot and elapsed time. The pilot reads the inputs it needs from the snapshot and returns a `FlightAction` containing the requested throttle and angle.
 
 1. **Steer toward the current waypoint.** On each flight step, the pilot reads the craft's position and velocity and chooses a target velocity aimed at the waypoint. The normal cruise target is 10. It uses 5 for clearance gaps under 3 pixels or after coming within 100 pixels of the final waypoint. A separate near-target branch estimates turning and deceleration distance and can select the approach velocity of 10.
 2. **Turn the velocity request into thrust.** The pilot subtracts the current velocity from the target velocity to get a correction, then caps its magnitude. It treats that correction as desired acceleration, subtracts map gravity, and multiplies by the craft's mass to get the thrust request. It tries successively smaller acceleration requests to fit the thrust limits, then nudges the current thrust vector toward the result. The simulator applies the resulting throttle and angle through the lander's own rate limits.
