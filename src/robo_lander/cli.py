@@ -18,12 +18,26 @@ def main(argv=None):
                              help="timeline path (default: tmp/timelines/<map>_temp.json)")
         command.add_argument("--load-cached", action=argparse.BooleanOptionalAction, default=True,
                              help="reuse a saved route when available (enabled by default)")
+    replay = commands.add_parser("replay-html", help="build a self-contained browser replay from a timeline")
+    replay.add_argument("timeline", type=Path, help="timeline JSON or JSONL")
+    replay.add_argument("-m", "--map", dest="map_path", type=Path,
+                        help="map JSON (default: maps/<timeline-name-prefix>.json)")
+    replay.add_argument("-o", "--output", type=Path, help="HTML output (default: <timeline-stem>_replay.html)")
     commands.add_parser("map-maker", help="open the map editor")
     planner = commands.add_parser("path-planner", help="show the planned path")
     planner.add_argument("map", help="map name or path")
     args = parser.parse_args(argv)
 
     from robo_lander.maps.model import Map
+
+    if args.command == "replay-html":
+        from .simulation.replay import build_replay_html
+        try:
+            output = build_replay_html(args.timeline, args.map_path, args.output)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(f"could not build replay: {exc}")
+        print(f"Replay saved to {output}")
+        return
 
     if args.command != "map-maker":
         try:
