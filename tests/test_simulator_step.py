@@ -33,7 +33,7 @@ class SimulatorStepTests(unittest.TestCase):
 
     def step_at(self, simulator, time_ms):
         with patch("robo_lander.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
-            simulator._tick()
+            return simulator.step()
 
     def test_step_applies_controls_before_physics_and_checks_contact_after_moving(self):
         engine = self.make_engine(throttle=2)
@@ -92,7 +92,6 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.engine = engine
         simulator.lander = engine.lander
         simulator.settings = engine.settings
-        simulator.monitor = Mock()
         simulator.timeline_logger = Mock()
         simulator.steps = 0
         simulator._closed = False
@@ -104,13 +103,11 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.paused = False
 
         for time_ms in (250, 500, 750, 1000):
-            self.step_at(simulator, time_ms)
+            self.assertEqual(self.step_at(simulator, time_ms).events, ())
             self.assertFalse(simulator.paused)
-            simulator.monitor.root.after.assert_called_with(
-                simulator.settings.running_step_delay_ms, simulator._tick,
-            )
-        self.step_at(simulator, 1250)
+        landing = self.step_at(simulator, 1250)
 
+        self.assertEqual(landing.events, (StepEvent.LANDED,))
         self.assertTrue(simulator.paused)
         self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
         self.assertEqual(simulator.lander.getVelocity().getY(), 12.5)
@@ -118,16 +115,9 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertEqual(state.position, (50, 96.25))
         self.assertEqual(state.velocity, (0, 10))
         self.assertEqual(elapsed_time, 0.25)
-        simulator.monitor.updateInfo.assert_called_with(0, -90)
-        simulator.monitor.printConsoleMessage.assert_called_once_with("YOU LANDED SUCCESSFULLY")
-        simulator.monitor.root.after.assert_called_with(
-            simulator.settings.paused_step_delay_ms, simulator._tick,
-        )
-
-        self.step_at(simulator, 1500)
+        self.assertIsNone(self.step_at(simulator, 1500))
         self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
         self.assertEqual(simulator.player.control.call_count, 5)
-        simulator.monitor.printConsoleMessage.assert_called_once()
         self.assertEqual(simulator.timeline_logger.record.call_count, 5)
         action, result, elapsed_time = simulator.timeline_logger.record.call_args.args
         self.assertEqual(action, FlightAction(0, -90))
@@ -147,6 +137,27 @@ class SimulatorStepTests(unittest.TestCase):
                 result = engine.step(FlightAction(0, angle), 0)
                 expected_event = StepEvent.LANDED if landed else StepEvent.CRASHED
                 self.assertEqual(result.events, (expected_event,))
+
+    def test_desktop_session_commands_work_without_tkinter(self):
+        terrain = Map([Line(V(20, 100), V(80, 100))], V(0, 10), 50, 40)
+        simulator = TkSimulator(terrain, run_ui=Mock(), timeline_logger=Mock())
+        player = Mock()
+        player.control.return_value = FlightAction(0, -90)
+
+        self.assertFalse(simulator.resume())
+        self.assertFalse(simulator.reset())
+        simulator.prepare_flight(player)
+        with patch("robo_lander.simulator.time.monotonic_ns", return_value=250_000_000):
+            self.assertTrue(simulator.resume())
+        self.assertIsNotNone(self.step_at(simulator, 500))
+        self.assertTrue(simulator.pause())
+        self.assertIsNone(self.step_at(simulator, 1500))
+        self.assertEqual(simulator.simulation_time, 0.25)
+        self.assertTrue(simulator.reset())
+        self.assertEqual(simulator.engine.snapshot().position, (50, 40))
+        self.assertEqual(simulator.engine.snapshot().fuel, simulator.settings.reset_fuel)
+        self.assertIs(simulator.player, player)
+        simulator.close()
 
     def test_contact_with_sloped_terrain_crashes_at_safe_angle_and_speed(self):
         terrain = Line(V(20, 85), V(50, 100))

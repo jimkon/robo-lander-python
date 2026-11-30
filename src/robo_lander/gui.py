@@ -4,15 +4,20 @@ import sys
 import time
 import tkinter as tk
 from pathlib import Path
+from queue import Empty, SimpleQueue
 from tkinter import ttk
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .constants import (
     DRAW_AT_WORLD_POSITION, MAP_HEIGHT, MAP_WIDTH,
     MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND,
 )
-from .misc import java_int
+from .engine import FlightState, StepEvent
+from .misc import V, java_int
 from .paths import sprite_path
+
+if TYPE_CHECKING:
+    from .simulator import TkSimulator
 
 
 def create_root():
@@ -284,10 +289,9 @@ class Info(tk.Frame):
         ("mass", "Mass", 20, 200, 120),
     )
 
-    def __init__(self, master, width, height, lander):
+    def __init__(self, master, width, height):
         super().__init__(master, width=width, height=height)
         self.width, self.height = width, height
-        self.lander = lander
         self.preview = None
         panel = tk.Frame(self)
         panel.place(x=0, y=height // 3, width=width, height=2 * height // 3)
@@ -316,27 +320,22 @@ class Info(tk.Frame):
     def start(self):
         self.preview.start()
 
-    def update(self):
-        self.setPilotOutput(self.lander.getThrottle(), self.lander.getTheta())
-        self.setLanderStatus()
-
-    def setPilotOutput(self, t, a):
-        self.throttle.setValue(t)
-        self.angle.setValue(a)
-
-    def setLanderStatus(self):
-        lander = self.lander
-        self.position_x.setValue(lander.getPosition().getIntX())
-        self.position_y.setValue(lander.getPosition().getIntY())
-        self.theta.setValue(lander.getTheta())
-        self.velocity_x.setValue(lander.getVelocity().getX())
-        self.velocity_y.setValue(lander.getVelocity().getY())
-        self.speed.setValue(lander.getVelocity().getDistance())
-        self.travel_angle.setValue(lander.getVelocity().getDegrees())
-        self.acceleration_x.setValue(lander.getAcceleration().getX())
-        self.acceleration_y.setValue(lander.getAcceleration().getY())
-        self.fuel.setValue(lander.getFuel())
-        self.mass.setValue(lander.getMass())
+    def update_state(self, state: FlightState):
+        position = V(*state.position)
+        velocity = V(*state.velocity)
+        self.throttle.setValue(state.throttle)
+        self.angle.setValue(state.angle)
+        self.position_x.setValue(position.getIntX())
+        self.position_y.setValue(position.getIntY())
+        self.theta.setValue(state.angle)
+        self.velocity_x.setValue(velocity.getX())
+        self.velocity_y.setValue(velocity.getY())
+        self.speed.setValue(velocity.getDistance())
+        self.travel_angle.setValue(velocity.getDegrees())
+        self.acceleration_x.setValue(state.acceleration[0])
+        self.acceleration_y.setValue(state.acceleration[1])
+        self.fuel.setValue(state.fuel)
+        self.mass.setValue(state.mass)
 
 
 class Monitor:
@@ -355,14 +354,13 @@ class Monitor:
         panel.pack()
         self.display = Display(panel, MAP_WIDTH, MAP_HEIGHT)
         self.display.pack(side="left")
-        self.info = Info(panel, self.INFO_WIDTH, MAP_HEIGHT, lander)
+        self.info = Info(panel, self.INFO_WIDTH, MAP_HEIGHT)
         self.info.pack(side="left")
         self.console = Console(content, MAP_WIDTH + self.INFO_WIDTH, self.CONSOLE_HEIGHT)
         self.console.pack()
         self.setLander_Map(lander, map_ref)
 
     def refreshDrawables(self, lander, map_ref):
-        self.info.lander = lander
         lander_drawing = LanderDrawing(self.root, lander)
         self.display.deleteDrawables()
         self.display.addDrawable(lander_drawing)
@@ -378,8 +376,8 @@ class Monitor:
     def getDisplay(self):
         return self.display
 
-    def updateInfo(self, throttle, angle):
-        self.info.update()
+    def updateInfo(self, state):
+        self.info.update_state(state)
 
     def updateCollision(self, collision):
         self.terrain_drawing.collision = collision
@@ -389,3 +387,96 @@ class Monitor:
 
     def printErrorMessage(self, message):
         self.console.addErrorLine(message)
+
+
+class TkSimulationUI:
+    """Translate Tk events into simulator commands and display returned flight data."""
+
+    def __init__(self, simulator: "TkSimulator"):
+        self.simulator = simulator
+        self.root = create_root()
+        self.monitor = Monitor(self.root, simulator.lander, simulator.map)
+        self.monitor.updateInfo(simulator.engine.snapshot())
+        self.monitor.updateCollision(simulator.engine.last_collision)
+        self.pressed_keys = set()
+        self.root.bind("<KeyPress>", self._key_pressed)
+        self.root.bind("<KeyRelease>", self._key_released)
+        self.root.focus_set()
+        self.planner_window = None
+
+    def run(self):
+        self.root.title(Monitor.TITLE + "  PLANNING ROUTE")
+        self.messages = SimpleQueue()
+        self.planned = self.simulator.start_planning(self.messages.put)
+        self.root.after(self.simulator.settings.planning_poll_ms, self._finish_planning)
+        self.root.mainloop()
+
+    def _finish_planning(self):
+        done = self.planned.done()
+        while True:
+            try:
+                self.monitor.printConsoleMessage(self.messages.get_nowait())
+            except Empty:
+                break
+        if not done:
+            self.root.after(self.simulator.settings.planning_poll_ms, self._finish_planning)
+            return
+        try:
+            player = self.planned.result()
+        except Exception as exc:
+            self.root.title(Monitor.TITLE + "  ROUTE PLANNING FAILED")
+            self.monitor.printConsoleMessage("Route planning failed. See Errors for details.")
+            self.monitor.printErrorMessage(f"{type(exc).__name__}: {exc}")
+            return
+
+        player.report = self.monitor.printConsoleMessage
+        minimap = player.path_planner.minimap
+        if minimap is not None:
+            self.planner_window = DisplayImage(minimap, self.root)
+        self.root.title(Monitor.TITLE + "  PAUSED")
+        self.monitor.printConsoleMessage("Press R to start the simulation.")
+        self.root.after_idle(self.root.lift)
+        self.root.after_idle(self.root.focus_set)
+        try:
+            self.simulator.prepare_flight(player)
+        except (OSError, ValueError) as exc:
+            self.monitor.printErrorMessage(f"Could not start timeline: {exc}")
+            return
+        self.root.after(0, self._tick)
+
+    def _tick(self):
+        result = self.simulator.step()
+        if result is not None:
+            self.monitor.updateInfo(result.state)
+            self.monitor.updateCollision(self.simulator.engine.last_collision)
+            for event in result.events:
+                if event == StepEvent.LANDED:
+                    self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
+                elif event == StepEvent.CRASHED:
+                    self.monitor.printConsoleMessage("YOU CRASHED")
+        settings = self.simulator.settings
+        delay = settings.paused_step_delay_ms if self.simulator.paused else settings.running_step_delay_ms
+        self.root.after(delay, self._tick)
+
+    def _key_pressed(self, event):
+        if self.simulator.player is None:
+            return
+        key = event.char.lower()
+        if key in ("p", "r", "n"):
+            self.pressed_keys.add(key)
+        if "p" in self.pressed_keys and self.simulator.pause():
+            self.root.title(Monitor.TITLE + "  PAUSED")
+            self.monitor.printConsoleMessage("PAUSE")
+        if "r" in self.pressed_keys and self.simulator.resume():
+            self.monitor.printConsoleMessage("UNPAUSE")
+            self.root.title(Monitor.TITLE)
+        if "n" in self.pressed_keys and self.simulator.reset():
+            self.monitor.updateCollision(self.simulator.engine.last_collision)
+            self.root.title(Monitor.TITLE + "  PAUSED")
+
+    def _key_released(self, event):
+        self.pressed_keys.discard(event.char.lower())
+
+
+def run_tk_simulation(simulator: "TkSimulator"):
+    TkSimulationUI(simulator).run()

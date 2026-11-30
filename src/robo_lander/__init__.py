@@ -41,7 +41,7 @@ def main():
         print(f"Flight ended: {outcome}. Timeline saved to {simulator.timeline_logger.output_path}")
         return
 
-    from .gui import DisplayImage, create_root
+    from .gui import DisplayImage, create_root, run_tk_simulation
     from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 
     if args.command == "path-planner":
@@ -63,25 +63,23 @@ def main():
         print("done")
         window = DisplayImage(path_planner.minimap)
         window.f.mainloop()
-    else:
-        root = create_root()
-        if args.command == "map-maker":
-            from .map_maker import MapMaker
+    elif args.command == "map-maker":
+        from .map_maker import MapMaker
 
-            MapMaker(root)
-            root.mainloop()
-        else:
-            try:
-                simulator = TkSimulator(
-                    loaded_map,
-                    root,
-                    settings=SimulatorSettings.from_toml(),
-                    lander_settings=LanderSettings.from_toml(),
-                    physics_settings=LanderPhysicsSettings.from_toml(),
-                    load_cached=args.load_cached,
-                    output_path=args.output,
-                )
-            except (OSError, ValueError) as exc:
-                root.destroy()
-                parser.error(str(exc))
+        root = create_root()
+        MapMaker(root)
+        root.mainloop()
+    else:
+        try:
+            simulator = TkSimulator(
+                loaded_map,
+                run_ui=run_tk_simulation,
+                settings=SimulatorSettings.from_toml(),
+                lander_settings=LanderSettings.from_toml(),
+                physics_settings=LanderPhysicsSettings.from_toml(),
+                load_cached=args.load_cached,
+                output_path=args.output,
+            )
             simulator.run()
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))

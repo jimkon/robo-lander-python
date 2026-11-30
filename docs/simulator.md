@@ -1,6 +1,6 @@
 # Simulator engine
 
-The desktop [`TkSimulator`](../src/robo_lander/simulator.py) schedules flight steps with Tkinter. [`Engine`](../src/robo_lander/engine.py) advances the flight. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `BoxCollisionDetector` checks the craft against the map terrain. The player supplies throttle and angle commands through the `Player` interface.
+The desktop [`TkSimulationUI`](../src/robo_lander/gui.py) owns the windows, input bindings, redraws, and Tkinter callbacks. [`TkSimulator`](../src/robo_lander/simulator.py) coordinates the flight, and [`Engine`](../src/robo_lander/engine.py) advances it. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `BoxCollisionDetector` checks the craft against the map terrain.
 
 ## Startup and timing
 
@@ -8,7 +8,7 @@ The launcher builds `SimulatorSettings`, `LanderSettings`, and `LanderPhysicsSet
 
 The `simulate` command loads a map and creates the Tkinter window. The simulator creates the lander at the map's spawn with zero velocity, an angle of −90°, one million units of fuel, and initial throttle equal to the map's vertical gravity component. It checks the initial pose against the terrain to populate the display's collision diagnostics.
 
-The simulator initializes the player in a background thread. Tkinter polls for progress and completion every 50 ms, so the monitor can repaint during initialization. When the player is ready, the simulator starts the step callbacks in the paused state and prompts for **R**. A freshly computed route also opens a preview. If initialization fails, the window title indicates failure and the **Errors** tab shows the exception.
+The simulator initializes the player in a background thread. The GUI polls for progress and completion every 50 ms, so the monitor can repaint during initialization. When the player is ready, the GUI starts the step callbacks in the paused state and prompts for **R**. A freshly computed route also opens a preview. If initialization fails, the window title indicates failure and the **Errors** tab shows the exception.
 
 The desktop and headless simulators both implement the [`BaseSimulator`](../src/robo_lander/simulator.py) interface. Construction sets up the map, lander, engine, and timeline logger. `step()` advances one tick and returns the engine's result. `run()` drives the runner's loop, and `close()` finalizes its timeline.
 
@@ -16,13 +16,14 @@ The desktop `TkSimulator` uses a monotonic clock in whole milliseconds. `Headles
 
 1. Capture the current flight state and call `player.control(state, dt)` to get a flight action.
 2. Pass a `FlightAction` and the elapsed time to `Engine.step()`. The engine applies the lander's rate limits, advances physics, and checks the new pose against the terrain.
-3. Refresh the status panel. If the result contains a landing or crash event, report it and pause.
+3. Return the result to the interface. The desktop GUI refreshes telemetry and displays flight events. The simulator pauses on a landing or crash.
 
 The Tkinter callback schedules its next invocation after 10 ms while running and 1 ms while paused. These are scheduling delays. The actual time between desktop callbacks, including processing and GUI delays, determines the size of each physics step. Paused desktop calls to `step()` update the clock and return `None`.
 
 - **R** resumes and resets the step clock. **P** pauses.
 - **N** restores the map spawn, angle −90°, zero velocity and throttle, and 100,000 units of fuel. It refreshes collision distances and leaves the simulator paused. The current player instance is retained.
-- The source contains a `keyAction()` helper for **W/A/S/D**. The active step loop gets its commands from `Player`.
+
+The GUI translates these keys into `resume()`, `pause()`, and `reset()` commands on the simulator. The pilot supplies flight actions to the simulator, which passes them to the engine with the elapsed time.
 
 ## Player, lander, and physics
 
