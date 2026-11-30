@@ -1,10 +1,10 @@
-import json
+﻿import json
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from .engine import StepResult
-from .paths import PROJECT_DIR
+from ..core.engine import StepResult
+from ..utils.paths import PROJECT_DIR
 
 
 TIMELINE_DIR = PROJECT_DIR / "tmp" / "timelines"
@@ -82,3 +82,4 @@ class TimelineLogger:
             if self._temporary_path is not None:
                 self._temporary_path.unlink(missing_ok=True)
                 self._temporary_path = None
+

@@ -1,4 +1,4 @@
-# User interface
+﻿# User interface
 
 Run the simulator from the repository root. Omit the map argument to use `maze2`, or pass a map name or path to fly a different map.
 
@@ -15,7 +15,7 @@ The window opens in **Planning Route**. Follow progress in the **Console**. When
 | --- | --- |
 | Flight view | The craft, its red thrust flame, and the terrain. Horizontal segments are blue, other segments are white, and the closest segment found by the collision check is highlighted red. Enabled distance overlays show a number and a green line between the closest points. The FPS counter measures redraws. |
 | Craft preview | A centered, enlarged view of the lander that shows its current tilt and thrust. |
-| Controls | The throttle and angle currently applied by the lander. An angle of −90° points straight up. |
+| Controls | The throttle and angle currently applied by the lander. An angle of âˆ’90Â° points straight up. |
 | Current status | The craft's map position **X/Y**, angle, and remaining fuel. |
 | Velocity | **X/Y** are the velocity components, **D** is speed, and **A** is the direction of travel in degrees. **AccX/AccY** are acceleration components. The panel also shows mass. Positive **X** points right and positive **Y** points down. |
 | Console and Errors | Scrollable logs. The Console shows planning progress, waypoint counts, pause and resume messages, and the landing or crash result. Errors shows details such as a planning exception. |
@@ -36,7 +36,7 @@ The autopilot handles steering and throttle. A collision pauses the flight and r
 uv run robo-lander-python map-maker
 ```
 
-The editor opens on a black 700 × 500 canvas. The crosshair and coordinate readout follow the cursor. A red circle marks the spawn, and the red text in the upper left shows gravity as entered in the editor. Finished terrain is blue where horizontal and white elsewhere. A line in progress is cyan where horizontal and dark gray elsewhere.
+The editor opens on a black 700 Ã— 500 canvas. The crosshair and coordinate readout follow the cursor. A red circle marks the spawn, and the red text in the upper left shows gravity as entered in the editor. Finished terrain is blue where horizontal and white elsewhere. A line in progress is cyan where horizontal and dark gray elsewhere.
 
 ### Make and fly a simple map
 
@@ -58,3 +58,4 @@ The editor opens on a black 700 × 500 canvas. The crosshair and coordinate read
 | **C** | Close the editor. |
 
 See [Map files](maps.md) for the stored coordinates, JSON fields, and legacy map compatibility.
+

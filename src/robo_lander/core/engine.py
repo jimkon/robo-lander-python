@@ -1,10 +1,10 @@
-from dataclasses import dataclass
+﻿from dataclasses import dataclass
 from enum import StrEnum
 
 from .collision import BoxCollisionDetector, CollisionDetector, CollisionResult
 from .landers import Lander
-from .maps import Map
-from .settings import SimulatorSettings
+from ..maps.model import Map
+from ..settings import SimulatorSettings
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,4 +96,6 @@ class Engine:
             fuel=lander.getFuel(),
             mass=lander.getMass(),
         )
+
+
 

@@ -1,13 +1,13 @@
-import json
+﻿import json
 import tempfile
 from hashlib import sha256
 from pathlib import Path
 
-from .constants import MAP_HEIGHT, MAP_WIDTH
-from .engine import FlightAction, FlightState
-from .misc import V, java_divide
-from .paths import PROJECT_DIR
-from .settings import LanderSettings
+from ..core.constants import MAP_HEIGHT, MAP_WIDTH
+from ..core.engine import FlightAction, FlightState
+from ..utils.geometry import V, java_divide
+from ..utils.paths import PROJECT_DIR
+from ..settings import LanderSettings
 
 
 PATH_PLAN_CACHE_DIR = PROJECT_DIR / "tmp" / "pathplans"
@@ -447,3 +447,5 @@ class Pilot(Player):
         if thrust.getDistance() < self.NEAR_ZERO_THRUST:
             return V.createVFromPolar(self.FALLBACK_THRUST, self.lander_settings.upright_angle)
         return thrust
+
+

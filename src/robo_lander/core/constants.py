@@ -1,7 +1,8 @@
-"""Values shared by the simulator, planner, and displays."""
+﻿"""Values shared by the simulator, planner, and displays."""
 
 MAP_WIDTH = 700
 MAP_HEIGHT = 500
 NANOSECONDS_PER_MILLISECOND = 1_000_000
 MILLISECONDS_PER_SECOND = 1_000
 DRAW_AT_WORLD_POSITION = -1
+

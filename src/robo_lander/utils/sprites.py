@@ -1,7 +1,7 @@
-from PIL import Image
+﻿from PIL import Image
 
-from .paths import sprite_path
-from .settings import LanderSettings
+from ..utils.paths import sprite_path
+from ..settings import LanderSettings
 
 
 def load_collision_pixels(settings: LanderSettings) -> tuple[tuple[int, int], ...]:
@@ -16,3 +16,5 @@ def load_collision_pixels(settings: LanderSettings) -> tuple[tuple[int, int], ..
             if pixel[3] == 0 or pixel[:3] != settings.collision_background_rgb:
                 collision_pixels.append((x, y))
     return tuple(collision_pixels)
+
+

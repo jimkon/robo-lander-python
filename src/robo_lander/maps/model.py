@@ -1,8 +1,8 @@
-import json
+﻿import json
 
-from robo_lander.legacy_map import read_java_map, JAVA_MAP_HEADER
-from robo_lander.misc import Line, V
-from robo_lander.paths import map_path
+from robo_lander.maps.legacy import read_java_map, JAVA_MAP_HEADER
+from robo_lander.utils.geometry import Line, V
+from robo_lander.utils.paths import map_path
 
 
 class Map:
@@ -90,3 +90,4 @@ class Map:
 
     def getHeight(self):
         return self.maxy - self.miny
+

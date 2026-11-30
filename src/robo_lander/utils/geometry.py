@@ -1,4 +1,4 @@
-import math
+﻿import math
 
 
 JAVA_INT_MIN = -(2 ** 31)
@@ -185,3 +185,4 @@ class Line:
 
     def getHeight(self):
         return self.maxy - self.miny
+

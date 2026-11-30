@@ -1,7 +1,7 @@
-import math
+﻿import math
 from collections.abc import Iterable
 
-from robo_lander.misc import V
+from robo_lander.utils.geometry import V
 from robo_lander.settings import LanderSettings
 
 
@@ -115,3 +115,4 @@ class Lander:
     def __str__(self):
         position = self.getPosition()
         return f"pos={position.getIntX()},{position.getIntY()}  initial_throttle={self.getTheta()}  v({self.physics.getVelocity()})"
+
