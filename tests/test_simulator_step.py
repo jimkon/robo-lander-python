@@ -10,7 +10,7 @@ from robo_lander.maps import Map
 from robo_lander.misc import Line, V
 from robo_lander.physics import LanderPhysics
 from robo_lander.settings import LanderSettings, SimulatorSettings
-from robo_lander.simulator import Simulator
+from robo_lander.simulator import TkSimulator
 
 
 class SimulatorStepTests(unittest.TestCase):
@@ -88,7 +88,7 @@ class SimulatorStepTests(unittest.TestCase):
     def test_flight_lands_and_pauses_at_contact(self):
         engine = self.make_engine(start_y=90)
         # Retain the desktop behavior test without starting its UI or planning thread.
-        simulator = Simulator.__new__(Simulator)
+        simulator = TkSimulator.__new__(TkSimulator)
         simulator.engine = engine
         simulator.lander = engine.lander
         simulator.settings = engine.settings

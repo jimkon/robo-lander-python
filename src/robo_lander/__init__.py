@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 def main():
-    from .headless import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, HeadlessSimulator
+    from .simulator import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, HeadlessSimulator, TkSimulator
 
     parser = argparse.ArgumentParser(description="Robo Lander Simulator")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -43,7 +43,6 @@ def main():
 
     from .gui import DisplayImage, create_root
     from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
-    from .simulator import Simulator
 
     if args.command == "path-planner":
         from .player import PathPlanner
@@ -73,7 +72,7 @@ def main():
             root.mainloop()
         else:
             try:
-                simulator = Simulator(
+                simulator = TkSimulator(
                     loaded_map,
                     root,
                     settings=SimulatorSettings.from_toml(),

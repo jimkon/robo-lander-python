@@ -5,11 +5,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from robo_lander.headless import HeadlessSimulator
 from robo_lander.maps import Map
 from robo_lander.misc import Line, V
 from robo_lander.player import PathPlanner, Pilot
 from robo_lander.settings import LanderSettings
+from robo_lander.simulator import HeadlessSimulator
 
 
 class PathPlanCacheTests(unittest.TestCase):

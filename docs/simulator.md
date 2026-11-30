@@ -1,6 +1,6 @@
 # Simulator engine
 
-The desktop [`Simulator`](../src/robo_lander/simulator.py) schedules flight steps with Tkinter. [`Engine`](../src/robo_lander/engine.py) advances the flight. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `BoxCollisionDetector` checks the craft against the map terrain. The player supplies throttle and angle commands through the `Player` interface.
+The desktop [`TkSimulator`](../src/robo_lander/simulator.py) schedules flight steps with Tkinter. [`Engine`](../src/robo_lander/engine.py) advances the flight. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `BoxCollisionDetector` checks the craft against the map terrain. The player supplies throttle and angle commands through the `Player` interface.
 
 ## Startup and timing
 
@@ -10,9 +10,9 @@ The `simulate` command loads a map and creates the Tkinter window. The simulator
 
 The simulator initializes the player in a background thread. Tkinter polls for progress and completion every 50 ms, so the monitor can repaint during initialization. When the player is ready, the simulator starts the step callbacks in the paused state and prompts for **R**. A freshly computed route also opens a preview. If initialization fails, the window title indicates failure and the **Errors** tab shows the exception.
 
-The desktop and headless simulators both implement the [`BaseSimulator`](../src/robo_lander/base_simulator.py) interface. Construction sets up the map, lander, engine, and timeline logger. `step()` advances one tick and returns the engine's result. `run()` drives the runner's loop, and `close()` finalizes its timeline.
+The desktop and headless simulators both implement the [`BaseSimulator`](../src/robo_lander/simulator.py) interface. Construction sets up the map, lander, engine, and timeline logger. `step()` advances one tick and returns the engine's result. `run()` drives the runner's loop, and `close()` finalizes its timeline.
 
-The desktop `Simulator` uses a monotonic clock in whole milliseconds. `HeadlessSimulator` uses its configured fixed time step. Both runners choose their own elapsed time before the shared step performs these operations.
+The desktop `TkSimulator` uses a monotonic clock in whole milliseconds. `HeadlessSimulator` uses its configured fixed time step. Both runners choose their own elapsed time before the shared step performs these operations.
 
 1. Capture the current flight state and call `player.control(state, dt)` to get a flight action.
 2. Pass a `FlightAction` and the elapsed time to `Engine.step()`. The engine applies the lander's rate limits, advances physics, and checks the new pose against the terrain.
