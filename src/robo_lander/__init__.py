@@ -3,8 +3,7 @@ from pathlib import Path
 
 
 def main():
-    from .headless import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, run_headless
-    from .timeline import TimelineLogger
+    from .headless import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, HeadlessSimulator
 
     parser = argparse.ArgumentParser(description="Robo Lander Simulator")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -34,12 +33,12 @@ def main():
 
     if args.command == "simulate-headless":
         try:
-            logger = TimelineLogger.for_map(loaded_map.name, args.output)
-            outcome = run_headless(loaded_map, dt=args.dt, max_steps=args.max_steps,
-                                   load_cached=args.load_cached, timeline_logger=logger)
+            simulator = HeadlessSimulator(loaded_map, dt=args.dt, max_steps=args.max_steps,
+                                          load_cached=args.load_cached, output_path=args.output)
+            outcome = simulator.run()
         except (OSError, ValueError, RuntimeError, IndexError) as exc:
             parser.error(str(exc))
-        print(f"Flight ended: {outcome}. Timeline saved to {logger.output_path}")
+        print(f"Flight ended: {outcome}. Timeline saved to {simulator.timeline_logger.output_path}")
         return
 
     from .gui import DisplayImage, create_root
@@ -71,9 +70,10 @@ def main():
             from .map_maker import MapMaker
 
             MapMaker(root)
+            root.mainloop()
         else:
             try:
-                Simulator(
+                simulator = Simulator(
                     loaded_map,
                     root,
                     settings=SimulatorSettings.from_toml(),
@@ -85,4 +85,4 @@ def main():
             except (OSError, ValueError) as exc:
                 root.destroy()
                 parser.error(str(exc))
-        root.mainloop()
+            simulator.run()

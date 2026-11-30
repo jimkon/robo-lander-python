@@ -33,7 +33,7 @@ class SimulatorStepTests(unittest.TestCase):
 
     def step_at(self, simulator, time_ms):
         with patch("robo_lander.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
-            simulator.step()
+            simulator._tick()
 
     def test_step_applies_controls_before_physics_and_checks_contact_after_moving(self):
         engine = self.make_engine(throttle=2)
@@ -94,6 +94,9 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.settings = engine.settings
         simulator.monitor = Mock()
         simulator.timeline_logger = Mock()
+        simulator.steps = 0
+        simulator._closed = False
+        simulator._recording_started = False
         simulator.simulation_time = 0
         simulator.player = Mock()
         simulator.player.control.return_value = FlightAction(0, -90)
@@ -104,7 +107,7 @@ class SimulatorStepTests(unittest.TestCase):
             self.step_at(simulator, time_ms)
             self.assertFalse(simulator.paused)
             simulator.monitor.root.after.assert_called_with(
-                simulator.settings.running_step_delay_ms, simulator.step,
+                simulator.settings.running_step_delay_ms, simulator._tick,
             )
         self.step_at(simulator, 1250)
 
@@ -118,7 +121,7 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.monitor.updateInfo.assert_called_with(0, -90)
         simulator.monitor.printConsoleMessage.assert_called_once_with("YOU LANDED SUCCESSFULLY")
         simulator.monitor.root.after.assert_called_with(
-            simulator.settings.paused_step_delay_ms, simulator.step,
+            simulator.settings.paused_step_delay_ms, simulator._tick,
         )
 
         self.step_at(simulator, 1500)

@@ -10,13 +10,15 @@ The `simulate` command loads a map and creates the Tkinter window. The simulator
 
 The simulator initializes the player in a background thread. Tkinter polls for progress and completion every 50 ms, so the monitor can repaint during initialization. When the player is ready, the simulator starts the step callbacks in the paused state and prompts for **R**. A freshly computed route also opens a preview. If initialization fails, the window title indicates failure and the **Errors** tab shows the exception.
 
-Each `Simulator.step()` reads a monotonic clock in whole milliseconds and converts the elapsed time to seconds. While running, it performs these operations in order.
+The desktop and headless simulators both implement the [`BaseSimulator`](../src/robo_lander/base_simulator.py) interface. Construction sets up the map, lander, engine, and timeline logger. `step()` advances one tick and returns the engine's result. `run()` drives the runner's loop, and `close()` finalizes its timeline.
+
+The desktop `Simulator` uses a monotonic clock in whole milliseconds. `HeadlessSimulator` uses its configured fixed time step. Both runners choose their own elapsed time before the shared step performs these operations.
 
 1. Capture the current flight state and call `player.control(state, dt)` to get a flight action.
 2. Pass a `FlightAction` and the elapsed time to `Engine.step()`. The engine applies the lander's rate limits, advances physics, and checks the new pose against the terrain.
 3. Refresh the status panel. If the result contains a landing or crash event, report it and pause.
 
-The callback schedules its next invocation after 10 ms while running and 1 ms while paused. These are scheduling delays. The actual time between callbacks, including processing and GUI delays, determines the size of each physics step. Paused callbacks update the clock and skip the flight step.
+The Tkinter callback schedules its next invocation after 10 ms while running and 1 ms while paused. These are scheduling delays. The actual time between desktop callbacks, including processing and GUI delays, determines the size of each physics step. Paused desktop calls to `step()` update the clock and return `None`.
 
 - **R** resumes and resets the step clock. **P** pauses.
 - **N** restores the map spawn, angle −90°, zero velocity and throttle, and 100,000 units of fuel. It refreshes collision distances and leaves the simulator paused. The current player instance is retained.

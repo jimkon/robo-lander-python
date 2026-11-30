@@ -3,18 +3,16 @@ from concurrent.futures import Future
 from queue import Empty, SimpleQueue
 from threading import Thread
 
+from .base_simulator import BaseSimulator
 from .collision import CollisionDetector
 from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
-from .engine import Engine, StepEvent
-from .landers import Lander
+from .engine import StepEvent
 from .misc import V
-from .physics import LanderPhysics
 from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
-from .sprites import load_collision_pixels
 from .timeline import TimelineLogger
 
 
-class Simulator:
+class Simulator(BaseSimulator):
     KEY_TABLE_SIZE = 256
     MANUAL_THROTTLE_REQUEST = 100
 
@@ -26,28 +24,14 @@ class Simulator:
         from .gui import Monitor
         from .player import Pilot
 
-        self.map = map_ref
-        if timeline_logger is not None and output_path is not None:
-            raise ValueError("Supply either a timeline logger or an output path")
-        self.timeline_logger = (
-            timeline_logger if timeline_logger is not None else TimelineLogger.for_map(map_ref.name, output_path)
+        super().__init__(
+            map_ref, settings=settings, lander_settings=lander_settings, physics_settings=physics_settings,
+            collision_detector=collision_detector, timeline_logger=timeline_logger, output_path=output_path,
         )
-        self.simulation_time = 0
-        self.settings = settings if settings is not None else SimulatorSettings.from_toml()
-        self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
-        physics_settings = physics_settings if physics_settings is not None else LanderPhysicsSettings.from_toml()
         self.dt = 0
         self.paused = True
         self.keys = [False] * self.KEY_TABLE_SIZE
-        gravity = map_ref.getGravity()
-        physics = LanderPhysics(physics_settings.vehicle_mass, V(0, 0), gravity, settings=physics_settings)
-        self.lander = Lander(
-            map_ref.getStartingX(), map_ref.getStartingY(), gravity.getY(),
-            self.settings.initial_fuel, physics,
-            collision_pixels=load_collision_pixels(self.lander_settings),
-            settings=self.lander_settings,
-        )
-        self.engine = Engine(map_ref, self.lander, settings=self.settings, collision_detector=collision_detector)
+        self.last_step_time = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
         self.monitor = Monitor(root, self.lander, map_ref)
         self.monitor.updateCollision(self.engine.refresh_collision())
         root.bind("<KeyPress>", self.keyPressed)
@@ -55,7 +39,6 @@ class Simulator:
         root.bind("<Destroy>", self.closeTimeline, add="+")
         root.focus_set()
         self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
-        self.player = None
         root.title(Monitor.TITLE + "  PLANNING ROUTE")
         messages = SimpleQueue()
         planned = Future()
@@ -105,27 +88,35 @@ class Simulator:
 
     def startSimulation(self):
         try:
-            self.timeline_logger.start(self.engine.snapshot())
+            self._start_recording()
         except (OSError, ValueError) as exc:
             self.player = None
             self.monitor.printErrorMessage(f"Could not start timeline: {exc}")
             return
         self.last_step_time = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
-        self.monitor.root.after(0, self.step)
+        self.monitor.root.after(0, self._tick)
 
     def closeTimeline(self, event):
         if event.widget is self.monitor.root:
-            self.timeline_logger.close()
+            self.close()
 
-    def step(self):
+    def run(self):
+        try:
+            self.monitor.root.mainloop()
+        finally:
+            self.close()
+
+    def _next_step_timing(self):
         now = time.monotonic_ns() // NANOSECONDS_PER_MILLISECOND
         self.dt = (now - self.last_step_time) / MILLISECONDS_PER_SECOND
         self.last_step_time = now
-        if not self.paused:
-            action = self.player.control(self.engine.snapshot(), self.dt)
-            result = self.engine.step(action, self.dt)
-            self.simulation_time += self.dt
-            self.timeline_logger.record(action, result, self.simulation_time)
+        if self.paused:
+            return None
+        return self.dt, self.simulation_time + self.dt
+
+    def step(self):
+        result = super().step()
+        if result is not None:
             self.monitor.updateInfo(result.state.throttle, result.state.angle)
             self.monitor.updateCollision(self.engine.last_collision)
             for event in result.events:
@@ -134,8 +125,15 @@ class Simulator:
                 elif event == StepEvent.CRASHED:
                     self.monitor.printConsoleMessage("YOU CRASHED")
                 self.paused = True
-        self.monitor.root.after(self.settings.paused_step_delay_ms if self.paused else self.settings.running_step_delay_ms,
-                                self.step)
+        return result
+
+    def _tick(self):
+        if self._closed:
+            return
+        self.step()
+        delay = self.settings.paused_step_delay_ms if self.paused else self.settings.running_step_delay_ms
+        self.monitor.root.after(delay, self._tick)
+
 
     def keyAction(self):
         if self.keys[ord("w")]:
