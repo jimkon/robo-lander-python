@@ -2,6 +2,7 @@ import json
 import math
 from dataclasses import asdict
 
+from .collision import CollisionDetector
 from .engine import Engine, FlightAction, StepResult
 from .landers import Lander
 from .misc import V
@@ -15,7 +16,8 @@ DEFAULT_STEP_SECONDS = 0.01
 DEFAULT_MAX_STEPS = 30_000
 
 
-def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, report=print):
+def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, report=print,
+                 collision_detector: CollisionDetector | None = None):
     """Fly a map with a fixed time step and write one JSON record per step."""
     if not math.isfinite(dt) or dt <= 0:
         raise ValueError("dt must be a positive, finite number of seconds")
@@ -34,7 +36,7 @@ def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, repor
         settings.initial_fuel, physics, collision_pixels=load_collision_pixels(lander_settings),
         settings=lander_settings,
     )
-    engine = Engine(map_ref, lander, settings=settings)
+    engine = Engine(map_ref, lander, settings=settings, collision_detector=collision_detector)
     pilot = Pilot(lander, map_ref, report, load_cached=load_cached)
     with output_path.open("x", encoding="utf-8") as timeline:
         write_frame(timeline, 0, 0, None, StepResult(engine.snapshot()))

@@ -73,9 +73,11 @@ class TerrainDrawing:
 
     def __init__(self, map_ref):
         self.map = map_ref
+        self.collision = None
 
     def draw(self, canvas, scaleX, scaleY, x, y):
-        for line in self.map.getLines():
+        measurements = {} if self.collision is None else self.collision.measurements
+        for line_index, line in enumerate(self.map.getLines()):
             points = line.getPoints()
             for index, (first, second) in enumerate(zip(points, points[1:])):
                 color = "blue" if first.getY() == second.getY() else "white"
@@ -83,19 +85,18 @@ class TerrainDrawing:
                                    int(second.getIntX() * scaleX), int(second.getIntY() * scaleY),
                                    fill=color)
                 if line.printDistances:
-                    distance = line.segment_distances[index]
-                    craft_point, terrain_point = line.closest_point_pairs[index]
-                    if (distance < self.DISTANCE_OVERLAY_LIMIT
-                            and craft_point is not None and terrain_point is not None):
+                    measurement = measurements.get((line_index, index))
+                    if measurement is not None and measurement.distance < self.DISTANCE_OVERLAY_LIMIT:
+                        craft_point, terrain_point = measurement.craft_point, measurement.terrain_point
                         midpoint = second.sub(first).getMiddlePoint().add(first)
                         label = midpoint.getVerticalUnitVector().mult(self.DISTANCE_LABEL_OFFSET).add(midpoint)
-                        canvas.create_text(int(label.getX()), int(label.getY()), text=str(java_int(distance)),
+                        canvas.create_text(int(label.getX()), int(label.getY()), text=str(java_int(measurement.distance)),
                                            fill=color, anchor="sw")
                         canvas.create_line(craft_point.getIntX(), craft_point.getIntY(),
                                            terrain_point.getIntX(), terrain_point.getIntY(), fill="green")
 
-        if self.map.closestLineSegment is not None:
-            first, second = self.map.closestLineSegment.getPoints()
+        if self.collision is not None and self.collision.closest_segment is not None:
+            first, second = self.collision.closest_segment
             canvas.create_line(first.getIntX(), first.getIntY(), second.getIntX(), second.getIntY(), fill="red")
 
 
@@ -365,7 +366,8 @@ class Monitor:
         lander_drawing = LanderDrawing(self.root, lander)
         self.display.deleteDrawables()
         self.display.addDrawable(lander_drawing)
-        self.display.addDrawable(TerrainDrawing(map_ref))
+        self.terrain_drawing = TerrainDrawing(map_ref)
+        self.display.addDrawable(self.terrain_drawing)
         self.info.setDrawable(lander_drawing)
 
     def setLander_Map(self, lander, map_ref):
@@ -378,6 +380,9 @@ class Monitor:
 
     def updateInfo(self, throttle, angle):
         self.info.update()
+
+    def updateCollision(self, collision):
+        self.terrain_drawing.collision = collision
 
     def printConsoleMessage(self, message):
         self.console.addConsoleLine(message)

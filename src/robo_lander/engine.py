@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .collision import BoxCollisionDetector, CollisionDetector, CollisionResult
 from .landers import Lander
 from .maps import Map
 from .settings import SimulatorSettings
@@ -47,10 +48,18 @@ class Engine:
         lander: Lander,
         *,
         settings: SimulatorSettings | None = None,
+        collision_detector: CollisionDetector | None = None,
     ):
         self.map = map_ref
         self.lander = lander
         self.settings = settings if settings is not None else SimulatorSettings.from_toml()
+        self.collision_detector = collision_detector if collision_detector is not None else BoxCollisionDetector()
+        self.last_collision: CollisionResult | None = None
+
+    def refresh_collision(self) -> CollisionResult:
+        """Check the current pose without advancing physics."""
+        self.last_collision = self.collision_detector.detect(self.map, self.lander.getCollisionPoints())
+        return self.last_collision
 
     def step(self, action: FlightAction, dt: float) -> StepResult:
         """Apply an action, advance by dt seconds, and classify any contact."""
@@ -60,12 +69,13 @@ class Engine:
         lander.move(dt)
 
         events = ()
-        if self.map.checkCollision(lander.getCollisionPoints()):
+        collision = self.refresh_collision()
+        if collision.contact:
             landed = (
                 abs(lander.getTheta() - lander.settings.upright_angle)
                 < self.settings.landing_angle_tolerance
                 and lander.getVelocity().getDistance() < self.settings.landing_speed_limit
-                and self.map.checkIfClosestLineIsHorizontal()
+                and collision.is_horizontal
             )
             events = (StepEvent.LANDED if landed else StepEvent.CRASHED,)
 

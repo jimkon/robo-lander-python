@@ -3,6 +3,7 @@ from concurrent.futures import Future
 from queue import Empty, SimpleQueue
 from threading import Thread
 
+from .collision import CollisionDetector
 from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
 from .engine import Engine, FlightAction, StepEvent
 from .landers import Lander
@@ -18,7 +19,8 @@ class Simulator:
 
     def __init__(self, map_ref, root, *, settings: SimulatorSettings | None = None,
                  lander_settings: LanderSettings | None = None,
-                 physics_settings: LanderPhysicsSettings | None = None, load_cached=True):
+                 physics_settings: LanderPhysicsSettings | None = None, load_cached=True,
+                 collision_detector: CollisionDetector | None = None):
         from .gui import Monitor
         from .player import Pilot
 
@@ -37,9 +39,9 @@ class Simulator:
             collision_pixels=load_collision_pixels(self.lander_settings),
             settings=self.lander_settings,
         )
-        self.engine = Engine(map_ref, self.lander, settings=self.settings)
-        map_ref.checkCollision(self.lander.getCollisionPoints())
+        self.engine = Engine(map_ref, self.lander, settings=self.settings, collision_detector=collision_detector)
         self.monitor = Monitor(root, self.lander, map_ref)
+        self.monitor.updateCollision(self.engine.refresh_collision())
         root.bind("<KeyPress>", self.keyPressed)
         root.bind("<KeyRelease>", self.keyReleased)
         root.focus_set()
@@ -105,6 +107,7 @@ class Simulator:
             action = FlightAction(self.player.getThrottle(), self.player.getTheta())
             result = self.engine.step(action, self.dt)
             self.monitor.updateInfo(result.state.throttle, result.state.angle)
+            self.monitor.updateCollision(self.engine.last_collision)
             for event in result.events:
                 if event == StepEvent.LANDED:
                     self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
@@ -149,7 +152,7 @@ class Simulator:
             self.lander.setFuel(self.settings.reset_fuel)
             self.lander.setIdle()
             self.lander.setThrottle(0, self.lander_settings.apply_immediately)
-            self.map.checkCollision(self.lander.getCollisionPoints())
+            self.monitor.updateCollision(self.engine.refresh_collision())
             self.monitor.root.title(self.monitor.TITLE + "  PAUSED")
             self.paused = True
 

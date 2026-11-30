@@ -3,6 +3,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import Mock, patch
 
+from robo_lander.collision import BoxCollisionDetector, CollisionDetector, CollisionResult
 from robo_lander.engine import Engine, FlightAction, StepEvent
 from robo_lander.landers import Lander
 from robo_lander.maps import Map
@@ -27,7 +28,8 @@ class SimulatorStepTests(unittest.TestCase):
         lander = Lander(50, start_y, throttle, 100, physics,
                         collision_pixels=((0, 0),), settings=lander_settings)
         lander.setTheta(angle, lander.settings.apply_immediately)
-        return Engine(terrain_map, lander, settings=SimulatorSettings.from_toml())
+        return Engine(terrain_map, lander, settings=SimulatorSettings.from_toml(),
+                      collision_detector=BoxCollisionDetector())
 
     def step_at(self, simulator, time_ms):
         with patch("robo_lander.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
@@ -42,7 +44,7 @@ class SimulatorStepTests(unittest.TestCase):
             (lander, "setTheta"),
             (lander.physics, "computeDisplacement"),
             (lander, "getCollisionPoints"),
-            (engine.map, "checkCollision"),
+            (engine.collision_detector, "detect"),
         ):
             spy = Mock(wraps=getattr(owner, method))
             trace.attach_mock(spy, method)
@@ -53,7 +55,7 @@ class SimulatorStepTests(unittest.TestCase):
 
         self.assertEqual(
             [call[0] for call in trace.mock_calls],
-            ["setThrottle", "setTheta", "computeDisplacement", "getCollisionPoints", "checkCollision"],
+            ["setThrottle", "setTheta", "computeDisplacement", "getCollisionPoints", "detect"],
         )
         self.assertEqual((state.throttle, state.angle), (4, -81))
         expected_acceleration_x = 4 * math.cos(math.radians(-81))
@@ -66,7 +68,7 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertAlmostEqual(state.position[1], 40 + expected_acceleration_y * 0.04)
         self.assertAlmostEqual(state.fuel, 99.2)
         self.assertEqual(state.mass, 1)
-        collision_point, = trace.checkCollision.call_args.args[0]
+        collision_point, = trace.detect.call_args.args[1]
         self.assertEqual((collision_point.getX(), collision_point.getY()), state.position)
         self.assertEqual(result.events, ())
 
@@ -143,6 +145,19 @@ class SimulatorStepTests(unittest.TestCase):
         engine = self.make_engine(start_y=99)
         result = engine.step(FlightAction(0, -90), 0)
         self.assertEqual(result.events, ())
+
+    def test_engine_uses_an_injected_detector(self):
+        existing = self.make_engine()
+        collision = CollisionResult(True, (V(20, 100), V(80, 100)), {})
+        detector = Mock(spec=CollisionDetector)
+        detector.detect.return_value = collision
+        engine = Engine(existing.map, existing.lander, collision_detector=detector)
+
+        result = engine.step(FlightAction(0, -90), 0)
+
+        detector.detect.assert_called_once()
+        self.assertEqual(result.events, (StepEvent.LANDED,))
+        self.assertIs(engine.last_collision, collision)
 
     def test_collision_pixels_rotate_about_the_center_of_the_craft(self):
         settings = replace(LanderSettings.from_toml(), lander_width=3, lander_height=3)

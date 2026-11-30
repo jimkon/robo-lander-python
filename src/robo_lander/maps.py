@@ -1,7 +1,7 @@
 import json
 
 from robo_lander.legacy_map import read_java_map, JAVA_MAP_HEADER
-from robo_lander.misc import UNMEASURED_DISTANCE, Line, V
+from robo_lander.misc import Line, V
 from robo_lander.paths import map_path
 
 
@@ -12,13 +12,8 @@ class Map:
         self.gravity = gravity
         self.starting_x, self.starting_y = start_x, start_y
         self.minx = self.maxx = self.miny = self.maxy = 0
-        self.closestLineSegment = None
         for line in lines:
             self.addLine(line)
-
-    def checkIfClosestLineIsHorizontal(self):
-        first_point, second_point = self.closestLineSegment.getPoints()
-        return first_point.getIntY() == second_point.getIntY()
 
     @staticmethod
     def load(path):
@@ -95,14 +90,3 @@ class Map:
 
     def getHeight(self):
         return self.maxy - self.miny
-
-    def checkCollision(self, collision_points):
-        closest_distance = UNMEASURED_DISTANCE
-        for line in self.lines:
-            line.computeDistances(collision_points)
-            if line.getMinDistance() < closest_distance or closest_distance == UNMEASURED_DISTANCE:
-                closest_distance = line.getMinDistance()
-                self.closestLineSegment = line.getClosestLineSegmentToLander()
-            if line.hasContact():
-                return True
-        return False

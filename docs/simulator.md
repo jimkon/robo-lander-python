@@ -1,6 +1,6 @@
 # Simulator engine
 
-The desktop [`Simulator`](../src/robo_lander/simulator.py) schedules flight steps with Tkinter. [`Engine`](../src/robo_lander/engine.py) advances the flight. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `Map` checks the craft against the terrain. The player supplies throttle and angle commands through the `Player` interface.
+The desktop [`Simulator`](../src/robo_lander/simulator.py) schedules flight steps with Tkinter. [`Engine`](../src/robo_lander/engine.py) advances the flight. `Lander` applies control limits and owns the craft's pose, `LanderPhysics` advances velocity and fuel, and `BoxCollisionDetector` checks the craft against the map terrain. The player supplies throttle and angle commands through the `Player` interface.
 
 ## Startup and timing
 
@@ -50,8 +50,10 @@ A map supplies the spawn, gravity, and an ordered collection of terrain polyline
 Each collision check uses the following geometry.
 
 1. The desktop and headless runners read the collision sprite into active pixel coordinates and supply them to the lander. Opaque black is the default background. `Lander.getCollisionPoints()` centers the supplied points on the craft, rotates them by the difference between `theta` and the configured `upright_angle`, and translates them to the current lander position.
-2. For every segment in a terrain polyline, `Line.computeDistances()` projects each craft point onto the segment's supporting line. If the projection falls outside the segment according to the vector helper's endpoint and angle tests, it uses the nearer endpoint. The code stores the nearest craft point, its corresponding terrain point, and their distance for each segment.
-3. `Map.checkCollision()` visits polylines in file order and tracks the shortest distance and its segment among those visited. It returns as soon as a polyline has any segment distance strictly below one pixel. Later polylines are skipped for that check, so ordering can matter where terrain pieces meet.
+2. For every segment in a terrain polyline, `BoxCollisionDetector.detect()` projects each craft point onto the segment's supporting line. If the projection falls outside the segment according to the vector helper's endpoint and angle tests, it uses the nearer endpoint. The result includes the nearest craft point, its corresponding terrain point, and their distance for each measured segment.
+3. The detector visits polylines in file order and tracks the shortest distance and its segment among those visited. It returns as soon as a polyline has any segment distance strictly below one pixel. Later polylines are skipped for that check, so ordering can matter where terrain pieces meet.
+
+Pass a `collision_detector` to the engine or either runner to supply a different detector. The engine uses the result to classify flight events. The desktop uses the measurements from the latest check to draw its distance overlays.
 
 A contact counts as a successful landing when all three conditions hold.
 
