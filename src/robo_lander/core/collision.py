@@ -1,9 +1,9 @@
-from collections.abc import Mapping, Sequence
+﻿from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from .maps import Map
-from .misc import V
+from ..maps.model import Map
+from ..utils.geometry import V
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,3 +67,4 @@ class BoxCollisionDetector:
             if line_has_contact:
                 return CollisionResult(True, closest_segment, measurements)
         return CollisionResult(False, closest_segment, measurements)
+

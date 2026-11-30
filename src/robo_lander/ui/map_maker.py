@@ -1,12 +1,12 @@
-import traceback
+﻿import traceback
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
-from .constants import MAP_HEIGHT, MAP_WIDTH
-from .misc import Line, V
-from .paths import MAPS_DIR
-from .maps import Map
+from ..core.constants import MAP_HEIGHT, MAP_WIDTH
+from ..utils.geometry import Line, V
+from ..utils.paths import MAPS_DIR
+from ..maps.model import Map
 
 
 class MapMaker(tk.Canvas):
@@ -140,3 +140,4 @@ class MapMaker(tk.Canvas):
             self.gravity = V(*self.DEFAULT_GRAVITY)
             self.lines, self.points = [], []
             self.paint()
+

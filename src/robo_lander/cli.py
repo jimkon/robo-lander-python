@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 def main(argv=None):
-    from .simulator import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, HeadlessSimulator, TkSimulator
+    from .simulation.simulator import DEFAULT_MAX_STEPS, DEFAULT_STEP_SECONDS, HeadlessSimulator, TkSimulator
 
     parser = argparse.ArgumentParser(description="Robo Lander Simulator")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -23,7 +23,7 @@ def main(argv=None):
     planner.add_argument("map", help="map name or path")
     args = parser.parse_args(argv)
 
-    from robo_lander.maps import Map
+    from robo_lander.maps.model import Map
 
     if args.command != "map-maker":
         try:
@@ -41,11 +41,11 @@ def main(argv=None):
         print(f"Flight ended: {outcome}. Timeline saved to {simulator.timeline_logger.output_path}")
         return
 
-    from .gui import DisplayImage, create_root, run_tk_simulation
+    from .ui.gui import DisplayImage, create_root, run_tk_simulation
     from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 
     if args.command == "path-planner":
-        from .player import PathPlanner
+        from .solutions.player import PathPlanner
 
         path_planner = PathPlanner(loaded_map, lander_settings=LanderSettings.from_toml())
         print("initializing map")
@@ -64,7 +64,7 @@ def main(argv=None):
         window = DisplayImage(path_planner.minimap)
         window.f.mainloop()
     elif args.command == "map-maker":
-        from .map_maker import MapMaker
+        from .ui.map_maker import MapMaker
 
         root = create_root()
         MapMaker(root)
@@ -83,3 +83,5 @@ def main(argv=None):
             simulator.run()
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
+
+

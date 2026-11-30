@@ -1,4 +1,4 @@
-"""Read the Java serialization records used by the original map files."""
+﻿"""Read the Java serialization records used by the original map files."""
 
 import struct
 from io import BytesIO
@@ -115,3 +115,4 @@ def read_java_map(data):
         }
     except (KeyError, TypeError, RecursionError) as exc:
         raise ValueError("Invalid Java map data") from exc
+

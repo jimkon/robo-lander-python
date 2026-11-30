@@ -1,4 +1,4 @@
-import tomllib
+﻿import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -69,3 +69,4 @@ class SimulatorSettings(_SettingsSection):
     planning_poll_ms: int
     running_step_delay_ms: int
     paused_step_delay_ms: int
+

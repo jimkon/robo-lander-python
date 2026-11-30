@@ -1,19 +1,19 @@
-import math
+﻿import math
 import time
 from abc import ABC, abstractmethod
 from concurrent.futures import Future
 from collections.abc import Callable
 from threading import Thread
 
-from .collision import CollisionDetector
-from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
-from .engine import Engine, StepResult
-from .landers import Lander
-from .misc import V
-from .physics import LanderPhysics
-from .player import Pilot
-from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
-from .sprites import load_collision_pixels
+from ..core.collision import CollisionDetector
+from ..core.constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
+from ..core.engine import Engine, StepResult
+from ..core.landers import Lander
+from ..utils.geometry import V
+from ..core.physics import LanderPhysics
+from ..solutions.player import Pilot
+from ..settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
+from ..utils.sprites import load_collision_pixels
 from .timeline import TimelineLogger
 
 
@@ -214,3 +214,5 @@ class TkSimulator(BaseSimulator):
         self.engine.refresh_collision()
         self.paused = True
         return True
+
+

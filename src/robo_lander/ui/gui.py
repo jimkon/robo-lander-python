@@ -1,4 +1,4 @@
-import math
+﻿import math
 import os
 import sys
 import time
@@ -8,16 +8,16 @@ from queue import Empty, SimpleQueue
 from tkinter import ttk
 from typing import TYPE_CHECKING, Protocol
 
-from .constants import (
+from ..core.constants import (
     DRAW_AT_WORLD_POSITION, MAP_HEIGHT, MAP_WIDTH,
     MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND,
 )
-from .engine import FlightState, StepEvent
-from .misc import V, java_int
-from .paths import sprite_path
+from ..core.engine import FlightState, StepEvent
+from ..utils.geometry import V, java_int
+from ..utils.paths import sprite_path
 
 if TYPE_CHECKING:
-    from .simulator import TkSimulator
+    from ..simulation.simulator import TkSimulator
 
 
 def create_root():
@@ -480,3 +480,4 @@ class TkSimulationUI:
 
 def run_tk_simulation(simulator: "TkSimulator"):
     TkSimulationUI(simulator).run()
+

@@ -1,4 +1,4 @@
-from robo_lander.misc import V, java_divide
+﻿from robo_lander.utils.geometry import V, java_divide
 from robo_lander.settings import LanderPhysicsSettings
 
 
@@ -53,3 +53,4 @@ class LanderPhysics(Physics):
 
     def setVelocity(self, velocity):
         self.velocity = velocity
+
