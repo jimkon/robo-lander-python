@@ -40,7 +40,8 @@ def build_replay_html(timeline_path, map_path=None, output_path=None):
     html = html.replace(marker, '<script id="embeddedReplay" type="application/json">' +
                         json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c") +
                         "</script>")
-    output_path = Path(output_path) if output_path else timeline_path.with_name(timeline_path.stem + "_replay.html")
+    output_path = (Path(output_path) if output_path else
+                   timeline_path.resolve().parents[1] / "replays" / f"{timeline_path.stem}_replay.html")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(html, encoding="utf-8")
     return output_path
