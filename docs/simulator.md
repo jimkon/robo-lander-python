@@ -12,7 +12,7 @@ The simulator initializes the player in a background thread. Tkinter polls for p
 
 Each `Simulator.step()` reads a monotonic clock in whole milliseconds and converts the elapsed time to seconds. While running, it performs these operations in order.
 
-1. Call `player.control(dt)` and read its requested throttle and angle.
+1. Capture the current flight state and call `player.control(state, dt)` to get a flight action.
 2. Pass a `FlightAction` and the elapsed time to `Engine.step()`. The engine applies the lander's rate limits, advances physics, and checks the new pose against the terrain.
 3. Refresh the status panel. If the result contains a landing or crash event, report it and pause.
 
@@ -24,7 +24,7 @@ The callback schedules its next invocation after 10 ms while running and 1 ms wh
 
 ## Player, lander, and physics
 
-`Player.control(dt)` updates the requested `throttle` and `theta`, which the simulator reads through `getThrottle()` and `getTheta()`. The player receives references to the lander, map, and monitor. The lander exposes position, velocity, acceleration, fuel, mass, and current control values through its getters. The player can also send messages to the monitor's Console and Errors tabs.
+`Player.control(state, dt)` takes an immutable `FlightState` and the elapsed time, then returns a `FlightAction` with the requested throttle and angle. The pilot uses the map, lander settings, and a logging callback. The desktop GUI uses the planned grid for its preview when the pilot computes a fresh route.
 
 Coordinates use the screen convention. **x** increases to the right, **y** increases downward, and angles are measured in degrees from positive **x**. Thus −90° points up, 0° points right, and −180° points left. [`V`](../src/robo_lander/misc.py) stores floating-point components and handles vector math and polar conversion. Drawing and horizontal-contact checks use its integer coordinate helpers, which truncate toward zero and add one if the discarded fraction exceeds 0.5.
 

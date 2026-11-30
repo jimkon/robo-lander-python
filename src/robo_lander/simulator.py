@@ -5,7 +5,7 @@ from threading import Thread
 
 from .collision import CollisionDetector
 from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
-from .engine import Engine, FlightAction, StepEvent
+from .engine import Engine, StepEvent
 from .landers import Lander
 from .misc import V
 from .physics import LanderPhysics
@@ -53,7 +53,7 @@ class Simulator:
 
         def plan_route():
             try:
-                player = Pilot(self.lander, map_ref, messages.put, load_cached=load_cached)
+                player = Pilot(map_ref, messages.put, lander_settings=self.lander_settings, load_cached=load_cached)
             except Exception as exc:
                 planned.set_exception(exc)
             else:
@@ -103,8 +103,7 @@ class Simulator:
         self.dt = (now - self.last_step_time) / MILLISECONDS_PER_SECOND
         self.last_step_time = now
         if not self.paused:
-            self.player.control(self.dt)
-            action = FlightAction(self.player.getThrottle(), self.player.getTheta())
+            action = self.player.control(self.engine.snapshot(), self.dt)
             result = self.engine.step(action, self.dt)
             self.monitor.updateInfo(result.state.throttle, result.state.angle)
             self.monitor.updateCollision(self.engine.last_collision)

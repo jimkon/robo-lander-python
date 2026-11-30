@@ -22,6 +22,8 @@ Use `--no-load-cached` to run the planner again and refresh the saved route. The
 
 ## Flying the route
 
+The runner calls `Pilot.control(state, dt)` with a flight snapshot and elapsed time. The pilot reads the inputs it needs from the snapshot and returns a `FlightAction` containing the requested throttle and angle.
+
 1. **Steer toward the current waypoint.** On each flight step, the pilot reads the craft's position and velocity and chooses a target velocity aimed at the waypoint. The normal cruise target is 10. It uses 5 for clearance gaps under 3 pixels or after coming within 100 pixels of the final waypoint. A separate near-target branch estimates turning and deceleration distance and can select the approach velocity of 10.
 2. **Turn the velocity request into thrust.** The pilot subtracts the current velocity from the target velocity to get a correction, then caps its magnitude. It treats that correction as desired acceleration, subtracts map gravity, and multiplies by the craft's mass to get the thrust request. It tries successively smaller acceleration requests to fit the thrust limits, then nudges the current thrust vector toward the result. The simulator applies the resulting throttle and angle through the lander's own rate limits.
 3. **Advance through the waypoints.** When the craft comes within 6 pixels of the current waypoint, the pilot advances to the next one and reports progress in the console.

@@ -3,7 +3,7 @@ import math
 from dataclasses import asdict
 
 from .collision import CollisionDetector
-from .engine import Engine, FlightAction, StepResult
+from .engine import Engine, StepResult
 from .landers import Lander
 from .misc import V
 from .physics import LanderPhysics
@@ -37,12 +37,12 @@ def run_headless(map_ref, output_path, *, dt, max_steps, load_cached=True, repor
         settings=lander_settings,
     )
     engine = Engine(map_ref, lander, settings=settings, collision_detector=collision_detector)
-    pilot = Pilot(lander, map_ref, report, load_cached=load_cached)
+    pilot = Pilot(map_ref, report, lander_settings=lander_settings, load_cached=load_cached)
     with output_path.open("x", encoding="utf-8") as timeline:
-        write_frame(timeline, 0, 0, None, StepResult(engine.snapshot()))
+        result = StepResult(engine.snapshot())
+        write_frame(timeline, 0, 0, None, result)
         for step in range(1, max_steps + 1):
-            pilot.control(dt)
-            action = FlightAction(pilot.getThrottle(), pilot.getTheta())
+            action = pilot.control(result.state, dt)
             result = engine.step(action, dt)
             write_frame(timeline, step, step * dt, action, result)
             if result.events:

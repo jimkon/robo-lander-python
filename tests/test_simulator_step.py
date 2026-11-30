@@ -94,8 +94,7 @@ class SimulatorStepTests(unittest.TestCase):
         simulator.settings = engine.settings
         simulator.monitor = Mock()
         simulator.player = Mock()
-        simulator.player.getThrottle.return_value = 0
-        simulator.player.getTheta.return_value = -90
+        simulator.player.control.return_value = FlightAction(0, -90)
         simulator.last_step_time = 0
         simulator.paused = False
 
@@ -110,6 +109,10 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertTrue(simulator.paused)
         self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
         self.assertEqual(simulator.lander.getVelocity().getY(), 12.5)
+        state, elapsed_time = simulator.player.control.call_args.args
+        self.assertEqual(state.position, (50, 96.25))
+        self.assertEqual(state.velocity, (0, 10))
+        self.assertEqual(elapsed_time, 0.25)
         simulator.monitor.updateInfo.assert_called_with(0, -90)
         simulator.monitor.printConsoleMessage.assert_called_once_with("YOU LANDED SUCCESSFULLY")
         simulator.monitor.root.after.assert_called_with(

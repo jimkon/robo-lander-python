@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from .constants import MAP_HEIGHT, MAP_WIDTH
+from .engine import FlightAction, FlightState
 from .misc import V, java_divide
 from .paths import PROJECT_DIR
 from .settings import LanderSettings
@@ -13,19 +14,12 @@ PATH_PLAN_CACHE_DIR = PROJECT_DIR / "tmp" / "pathplans"
 
 
 class Player:
-    def __init__(self, lander_ref, map_ref, report):
-        self.throttle, self.theta = 0, lander_ref.settings.upright_angle
-        self.lander, self.map = lander_ref, map_ref
+    def __init__(self, map_ref, report):
+        self.map = map_ref
         self.report = report
 
-    def control(self, dt):
+    def control(self, state: FlightState, elapsed_time: float) -> FlightAction:
         raise NotImplementedError
-
-    def getThrottle(self):
-        return self.throttle
-
-    def getTheta(self):
-        return self.theta
 
 
 class AverageDT:
@@ -310,9 +304,10 @@ class Pilot(Player):
     FALLBACK_THRUST = 0.001
     DESCENT_THRUST_FRACTION = 0.5
 
-    def __init__(self, lander_ref, map_ref, report, *, load_cached=True):
-        super().__init__(lander_ref, map_ref, report)
-        self.lander_settings = lander_ref.settings
+    def __init__(self, map_ref, report, *, lander_settings: LanderSettings | None = None,
+                 load_cached=True):
+        super().__init__(map_ref, report)
+        self.lander_settings = lander_settings if lander_settings is not None else LanderSettings.from_toml()
         self.moving_speed = self.DEFAULT_CRUISE_SPEED
         self.c = 0
         self.waypoint_index = 0
@@ -364,79 +359,85 @@ class Pilot(Player):
         self.report(f"Path planner: Done !!! safety gap = {final_gap}")
         return planner
 
-
-    def control(self, elapsed_time):
+    def control(self, state: FlightState, elapsed_time: float) -> FlightAction:
         self.average_step_time.add(elapsed_time)
         dt = self.average_step_time.getAverage()
         if self.waypoint_index < len(self.waypoints):
-            if self.lander.getPosition().getDistance(self.waypoints[-1]) < self.FINAL_APPROACH_DISTANCE:
+            position = V(*state.position)
+            if position.getDistance(self.waypoints[-1]) < self.FINAL_APPROACH_DISTANCE:
                 self.moving_speed = self.SLOW_CRUISE_SPEED
             point = self.waypoints[self.waypoint_index]
-            target_velocity = V.createVFromPolar(self.APPROACH_SPEED, point.sub(self.lander.getPosition()).getDegrees())
-            requested_thrust = self.moveToPoint(point, dt, target_velocity, self.SLOW_CRUISE_SPEED if self.path_planner.safety_gap < self.NARROW_GAP_THRESHOLD else self.moving_speed)
-            if point.sub(self.lander.getPosition()).getDistance() < self.WAYPOINT_REACH_DISTANCE:
+            target_velocity = V.createVFromPolar(self.APPROACH_SPEED, point.sub(position).getDegrees())
+            cruise_speed = (
+                self.SLOW_CRUISE_SPEED if self.path_planner.safety_gap < self.NARROW_GAP_THRESHOLD
+                else self.moving_speed
+            )
+            requested_thrust = self.moveToPoint(state, point, dt, target_velocity, cruise_speed)
+            if point.sub(position).getDistance() < self.WAYPOINT_REACH_DISTANCE:
                 self.waypoint_index += 1
                 self.report(f"{self.waypoint_index}/{len(self.waypoints)}")
         else:
             requested_thrust = V.createVFromPolar(self.map.getGravity().getDistance() * self.DESCENT_THRUST_FRACTION, self.lander_settings.upright_angle)
-        self.throttle = requested_thrust.getDistance()
-        self.theta = requested_thrust.getDegrees()
+        return FlightAction(requested_thrust.getDistance(), requested_thrust.getDegrees())
 
-    def moveToPoint(self, waypoint, dt, target_velocity, cruise_speed):
+    def moveToPoint(self, state: FlightState, waypoint, dt, target_velocity, cruise_speed):
         if cruise_speed == self.DEFAULT_SPEED_REQUEST:
             cruise_speed = self.DEFAULT_CRUISE_SPEED
-        target_thrust = self.getFinalState(V.createVFromPolar(self.TURN_ESTIMATE_ACCELERATION, -self.lander.getVelocity().getDegrees()))
-        current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
+        velocity = V(*state.velocity)
+        speed = velocity.getDistance()
+        turn_acceleration = V.createVFromPolar(self.TURN_ESTIMATE_ACCELERATION, -velocity.getDegrees())
+        target_thrust = self.getFinalState(state, turn_acceleration)
+        current_thrust = V.createVFromPolar(state.throttle, state.angle)
         throttle_difference = target_thrust.getDistance() - current_thrust.getDistance()
         angle_difference = target_thrust.getDegrees() - current_thrust.getDegrees()
         turn_time = max(throttle_difference / self.lander_settings.max_throttle_adjust_rate,
                         angle_difference / self.lander_settings.max_angle_change_rate)
-        turn_distance = self.lander.getVelocity().getDistance() * turn_time
-        deceleration_time = self.lander.getVelocity().getDistance() / self.DECELERATION_TIME_DIVISOR
+        turn_distance = speed * turn_time
+        deceleration_time = speed / self.DECELERATION_TIME_DIVISOR
         deceleration_distance = 0.5 * self.DECELERATION_DISTANCE_ACCELERATION * deceleration_time * deceleration_time
         estimated_distance = turn_distance + deceleration_distance
-        position_difference = waypoint.sub(self.lander.getPosition())
+        position_difference = waypoint.sub(V(*state.position))
         if self.TURN_DISTANCE_MULTIPLIER * estimated_distance > position_difference.getDistance():
-            if target_velocity is None and self.lander.getVelocity().getDistance() < self.LOW_SPEED_THRESHOLD:
-                return self.moveTowards(V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, self.LOW_SPEED_ACCELERATION_LIMIT)
-            return self.moveTowards(V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
-        return self.moveTowards(V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
+            if target_velocity is None and speed < self.LOW_SPEED_THRESHOLD:
+                return self.moveTowards(state, V.createVFromPolar(position_difference.getDistance(), position_difference.getDegrees()), dt, self.LOW_SPEED_ACCELERATION_LIMIT)
+            return self.moveTowards(state, V.createVFromPolar(target_velocity.getDistance(), target_velocity.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
+        return self.moveTowards(state, V.createVFromPolar(cruise_speed, position_difference.getDegrees()), dt, self.MAX_STEERING_ACCELERATION)
 
-    def moveTowards(self, target_velocity, dt, max_acceleration):
-        velocity_error = target_velocity.sub(self.lander.getVelocity())
+    def moveTowards(self, state: FlightState, target_velocity, dt, max_acceleration):
+        velocity_error = target_velocity.sub(V(*state.velocity))
         if velocity_error.getDistance() > max_acceleration:
-            return self.getNextState(V.createVFromPolar(max_acceleration, velocity_error.getDegrees()), dt)
-        return self.getNextState(velocity_error, dt)
+            return self.getNextState(state, V.createVFromPolar(max_acceleration, velocity_error.getDegrees()), dt)
+        return self.getNextState(state, velocity_error, dt)
 
-    def accTo(self, acceleration, dt):
-        if abs(self.lander.getVelocity().getDegrees() - acceleration.getDegrees()) < self.VELOCITY_ALIGNMENT_TOLERANCE:
-            next_thrust = self.getNextState(acceleration, dt)
+    def accTo(self, state: FlightState, acceleration, dt):
+        if abs(V(*state.velocity).getDegrees() - acceleration.getDegrees()) < self.VELOCITY_ALIGNMENT_TOLERANCE:
+            next_thrust = self.getNextState(state, acceleration, dt)
             print(f"out1  {next_thrust}")
             return next_thrust
-        print(f"current_thrust target_velocity {self.lander.getVelocity()}")
-        velocity_correction = V.createVFromPolar(self.lander.getVelocity().getDistance(), acceleration.getDegrees())
+        print(f"current_thrust target_velocity {V(*state.velocity)}")
+        velocity_correction = V.createVFromPolar(V(*state.velocity).getDistance(), acceleration.getDegrees())
         print(f"wanted target_velocity   {velocity_correction}")
-        velocity_correction = velocity_correction.sub(self.lander.getVelocity())
+        velocity_correction = velocity_correction.sub(V(*state.velocity))
         print(f"wanted-current_thrust   {velocity_correction}")
-        next_thrust = self.getNextState(velocity_correction, dt)
+        next_thrust = self.getNextState(state, velocity_correction, dt)
         print(f"out2  {next_thrust}")
         return next_thrust
 
-    def getNextState(self, acceleration, dt):
-        target_thrust = self.getFinalState(acceleration)
-        current_thrust = V.createVFromPolar(self.lander.getThrottle(), self.lander.getTheta())
+    def getNextState(self, state: FlightState, acceleration, dt):
+        target_thrust = self.getFinalState(state, acceleration)
+        current_thrust = V.createVFromPolar(state.throttle, state.angle)
         thrust_difference = target_thrust.sub(current_thrust)
         if current_thrust.getDistance(target_thrust) < self.THRUST_MATCH_TOLERANCE:
             return target_thrust
         return current_thrust.add(V.createVFromPolar(self.THRUST_ADJUSTMENT, thrust_difference.getDegrees()))
 
-    def getFinalState(self, acceleration):
+    def getFinalState(self, state: FlightState, acceleration):
         thrust = None
         candidate_acceleration = acceleration.copy()
         attempt_count = 0
         while attempt_count < self.MAX_THRUST_SEARCH_ATTEMPTS:
             thrust = candidate_acceleration.sub(self.map.getGravity())
-            thrust = thrust.mult(self.lander.getMass())
+            thrust = thrust.mult(state.mass)
             if (candidate_acceleration.getDegrees() == acceleration.getDegrees()
                     and self.lander_settings.min_throttle <= thrust.getDistance() <= self.lander_settings.max_throttle
                     and thrust.getDegrees() <= self.lander_settings.upright_angle + self.lander_settings.max_abs_angle):
