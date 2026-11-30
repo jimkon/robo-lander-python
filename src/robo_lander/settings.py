@@ -2,14 +2,15 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
-from importlib.resources import files
+from pathlib import Path
 from typing import ClassVar, Self
 
 
 @cache
 def get_settings():
-    """Read the application's bundled TOML settings once per process."""
-    with files("robo_lander").joinpath("settings.toml").open("rb") as stream:
+    """Read the project-level TOML settings once per process."""
+    settings_path = Path(__file__).resolve().parents[2] / "settings.toml"
+    with settings_path.open("rb") as stream:
         return tomllib.load(stream)
 
 

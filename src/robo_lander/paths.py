@@ -17,7 +17,4 @@ def map_path(path):
 
 
 def sprite_path(name):
-    source = PROJECT_RES / name
-    if source.is_file():
-        return source
-    return PACKAGE_DIR / "res" / name
+    return PROJECT_RES / name
