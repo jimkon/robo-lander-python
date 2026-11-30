@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import time
@@ -11,6 +12,7 @@ from .constants import (
     MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND,
 )
 from .misc import java_int
+from .paths import sprite_path
 
 
 def create_root():
@@ -29,8 +31,72 @@ def create_root():
 
 class Drawable(Protocol):
     def draw(self, canvas, scaleX, scaleY, x, y): ...
-    def getWidth(self): ...
-    def getHeight(self): ...
+
+
+class LanderDrawing:
+    def __init__(self, master, lander):
+        self.lander = lander
+        image = tk.PhotoImage(master=master, file=str(sprite_path("lander.png")))
+        self.craft_pixels = [
+            (x, y) for y in range(image.height()) for x in range(image.width())
+            if image.transparency_get(x, y) or image.get(x, y)[0] >= lander.settings.sprite_red_threshold
+        ]
+
+    def draw(self, canvas, scaleX, scaleY, x, y):
+        lander = self.lander
+        settings = lander.settings
+        if x == DRAW_AT_WORLD_POSITION or y == DRAW_AT_WORLD_POSITION:
+            position = lander.getPosition()
+            x, y = position.getIntX(), position.getIntY()
+        angle = math.radians(lander.getTheta() - settings.upright_angle)
+        sin, cos = math.sin(angle), math.cos(angle)
+
+        def transform(px, py):
+            dx, dy = px * scaleX, py * scaleY
+            return x + dx * cos - dy * sin, y + dx * sin + dy * cos
+
+        for pixel_x, pixel_y in self.craft_pixels:
+            px = pixel_x - (lander.getWidth() - 1) // 2
+            py = pixel_y - (lander.getHeight() - 1) // 2
+            corners = (transform(px, py), transform(px + 1, py),
+                       transform(px + 1, py + 1), transform(px, py + 1))
+            canvas.create_polygon(*(value for corner in corners for value in corner), fill="white")
+        flame_length = int(settings.max_flame_length * lander.getThrottle() / settings.max_throttle)
+        for start, end in settings.flame_strokes:
+            canvas.create_line(*transform(start, settings.flame_origin_y),
+                               *transform(end, settings.flame_origin_y + flame_length), fill="red")
+
+
+class TerrainDrawing:
+    DISTANCE_LABEL_OFFSET = 20
+    DISTANCE_OVERLAY_LIMIT = 130
+
+    def __init__(self, map_ref):
+        self.map = map_ref
+
+    def draw(self, canvas, scaleX, scaleY, x, y):
+        for line in self.map.getLines():
+            points = line.getPoints()
+            for index, (first, second) in enumerate(zip(points, points[1:])):
+                color = "blue" if first.getY() == second.getY() else "white"
+                canvas.create_line(int(first.getIntX() * scaleX), int(first.getIntY() * scaleY),
+                                   int(second.getIntX() * scaleX), int(second.getIntY() * scaleY),
+                                   fill=color)
+                if line.printDistances:
+                    distance = line.segment_distances[index]
+                    craft_point, terrain_point = line.closest_point_pairs[index]
+                    if (distance < self.DISTANCE_OVERLAY_LIMIT
+                            and craft_point is not None and terrain_point is not None):
+                        midpoint = second.sub(first).getMiddlePoint().add(first)
+                        label = midpoint.getVerticalUnitVector().mult(self.DISTANCE_LABEL_OFFSET).add(midpoint)
+                        canvas.create_text(int(label.getX()), int(label.getY()), text=str(java_int(distance)),
+                                           fill=color, anchor="sw")
+                        canvas.create_line(craft_point.getIntX(), craft_point.getIntY(),
+                                           terrain_point.getIntX(), terrain_point.getIntY(), fill="green")
+
+        if self.map.closestLineSegment is not None:
+            first, second = self.map.closestLineSegment.getPoints()
+            canvas.create_line(first.getIntX(), first.getIntY(), second.getIntX(), second.getIntY(), fill="red")
 
 
 class Display(tk.Canvas):
@@ -230,7 +296,6 @@ class Info(tk.Frame):
             setattr(self, attr, item)
         for label, y in self.HEADINGS:
             tk.Label(panel, text=label, foreground="#404040").place(x=self.HEADING_LEFT, y=y)
-        self.setDrawable(lander)
 
     def getDisplay(self):
         return self.preview
@@ -297,12 +362,11 @@ class Monitor:
 
     def refreshDrawables(self, lander, map_ref):
         self.info.lander = lander
+        lander_drawing = LanderDrawing(self.root, lander)
         self.display.deleteDrawables()
-        self.info.getDisplay().deleteDrawables()
-        self.display.addDrawable(lander)
-        self.display.addDrawables(map_ref.getLines())
-        self.display.addDrawable(map_ref)
-        self.info.setDrawable(lander)
+        self.display.addDrawable(lander_drawing)
+        self.display.addDrawable(TerrainDrawing(map_ref))
+        self.info.setDrawable(lander_drawing)
 
     def setLander_Map(self, lander, map_ref):
         self.refreshDrawables(lander, map_ref)

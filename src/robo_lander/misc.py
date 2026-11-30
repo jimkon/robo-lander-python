@@ -143,8 +143,6 @@ class V:
 
 
 class Line:
-    DISTANCE_LABEL_OFFSET = 20
-    DISTANCE_OVERLAY_LIMIT = 130
     CONTACT_DISTANCE = 1
 
     def __init__(self, *points):
@@ -152,7 +150,7 @@ class Line:
             points = tuple(points[0])
         self.points = [None] * len(points)
         self.closest_point_pairs = [[None, None] for _ in range(len(points) - 1)]
-        self.distance_labels = [[0, 0, UNMEASURED_DISTANCE] for _ in range(len(points) - 1)]
+        self.segment_distances = [UNMEASURED_DISTANCE] * (len(points) - 1)
         self.minx = self.miny = self.maxx = self.maxy = 0
         self.closest_segment = None
         self.minimum_distance = UNMEASURED_DISTANCE
@@ -194,11 +192,6 @@ class Line:
             self.miny = v.getIntX()
         if v.getIntY() > self.maxy:
             self.maxy = v.getIntX()
-        if i >= 1:
-            p1, p2 = self.points[i - 1], self.points[i]
-            mid = p2.sub(p1).getMiddlePoint().add(p1)
-            p = mid.getVerticalUnitVector().mult(self.DISTANCE_LABEL_OFFSET).add(mid)
-            self.distance_labels[i - 1] = [p.getX(), p.getY(), UNMEASURED_DISTANCE]
 
     def computeDistances(self, v):
         self.minimum_distance = UNMEASURED_DISTANCE
@@ -218,29 +211,13 @@ class Line:
                 print("ERROR lander line")
                 raise SystemExit(1)
             self.closest_point_pairs[i] = [closest_lander, closest_line]
-            self.distance_labels[i][2] = segment_distance
+            self.segment_distances[i] = segment_distance
 
     def hasContact(self):
-        for temp in self.distance_labels:
-            if temp[2] < self.CONTACT_DISTANCE:
+        for distance in self.segment_distances:
+            if distance < self.CONTACT_DISTANCE:
                 return True
         return False
-
-    def draw(self, canvas, scaleX, scaleY, x, y):
-        for i in range(len(self.points) - 1):
-            p1, p2 = self.points[i], self.points[i + 1]
-            color = "blue" if p1.getY() == p2.getY() else "white"
-            canvas.create_line(int(p1.getIntX() * scaleX), int(p1.getIntY() * scaleY),
-                               int(p2.getIntX() * scaleX), int(p2.getIntY() * scaleY),
-                               fill=color)
-            if self.printDistances:
-                tx, ty, distance = self.distance_labels[i]
-                a, b = self.closest_point_pairs[i]
-                if distance < self.DISTANCE_OVERLAY_LIMIT and a is not None and b is not None:
-                    canvas.create_text(int(tx), int(ty), text=str(java_int(distance)),
-                                       fill=color, anchor="sw")
-                    canvas.create_line(a.getIntX(), a.getIntY(), b.getIntX(), b.getIntY(),
-                                       fill="green")
 
     def getWidth(self):
         return self.maxx - self.minx

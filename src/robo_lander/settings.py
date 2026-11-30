@@ -36,6 +36,7 @@ class LanderSettings(_SettingsSection):
     upright_angle: float
     apply_immediately: float
     sprite_red_threshold: int
+    collision_sprite_filename: str
     collision_background_rgb: tuple[int, int, int]
     max_flame_length: int
     flame_origin_y: int

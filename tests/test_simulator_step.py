@@ -1,0 +1,161 @@
+import math
+import unittest
+from dataclasses import replace
+from unittest.mock import Mock, patch
+
+from robo_lander.engine import Engine, FlightAction, StepEvent
+from robo_lander.landers import Lander
+from robo_lander.maps import Map
+from robo_lander.misc import Line, V
+from robo_lander.physics import LanderPhysics
+from robo_lander.settings import LanderSettings, SimulatorSettings
+from robo_lander.simulator import Simulator
+
+
+class SimulatorStepTests(unittest.TestCase):
+    """Legacy flight behavior exercised through the extracted engine."""
+
+    def make_engine(self, *, terrain=None, start_y=40, throttle=0, angle=-90, speed=0):
+        if terrain is None:
+            terrain = Line(V(20, 100), V(80, 100))
+        gravity = V(0, 10)
+        terrain_map = Map([terrain], gravity, 50, start_y)
+        physics = LanderPhysics(1, V(speed, 0), gravity)
+
+        # A one-pixel collision mask makes contact distances exact.
+        lander_settings = replace(LanderSettings.from_toml(), lander_width=1, lander_height=1)
+        lander = Lander(50, start_y, throttle, 100, physics,
+                        collision_pixels=((0, 0),), settings=lander_settings)
+        lander.setTheta(angle, lander.settings.apply_immediately)
+        return Engine(terrain_map, lander, settings=SimulatorSettings.from_toml())
+
+    def step_at(self, simulator, time_ms):
+        with patch("robo_lander.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
+            simulator.step()
+
+    def test_step_applies_controls_before_physics_and_checks_contact_after_moving(self):
+        engine = self.make_engine(throttle=2)
+        lander = engine.lander
+        trace = Mock()
+        for owner, method in (
+            (lander, "setThrottle"),
+            (lander, "setTheta"),
+            (lander.physics, "computeDisplacement"),
+            (lander, "getCollisionPoints"),
+            (engine.map, "checkCollision"),
+        ):
+            spy = Mock(wraps=getattr(owner, method))
+            trace.attach_mock(spy, method)
+            setattr(owner, method, spy)
+
+        result = engine.step(FlightAction(100, -45), 0.2)
+        state = result.state
+
+        self.assertEqual(
+            [call[0] for call in trace.mock_calls],
+            ["setThrottle", "setTheta", "computeDisplacement", "getCollisionPoints", "checkCollision"],
+        )
+        self.assertEqual((state.throttle, state.angle), (4, -81))
+        expected_acceleration_x = 4 * math.cos(math.radians(-81))
+        expected_acceleration_y = 10 + 4 * math.sin(math.radians(-81))
+        self.assertAlmostEqual(state.acceleration[0], expected_acceleration_x)
+        self.assertAlmostEqual(state.acceleration[1], expected_acceleration_y)
+        self.assertAlmostEqual(state.velocity[0], expected_acceleration_x * 0.2)
+        self.assertAlmostEqual(state.velocity[1], expected_acceleration_y * 0.2)
+        self.assertAlmostEqual(state.position[0], 50 + expected_acceleration_x * 0.04)
+        self.assertAlmostEqual(state.position[1], 40 + expected_acceleration_y * 0.04)
+        self.assertAlmostEqual(state.fuel, 99.2)
+        self.assertEqual(state.mass, 1)
+        collision_point, = trace.checkCollision.call_args.args[0]
+        self.assertEqual((collision_point.getX(), collision_point.getY()), state.position)
+        self.assertEqual(result.events, ())
+
+    def test_earlier_state_keeps_its_values_after_advancing(self):
+        engine = self.make_engine()
+        action = FlightAction(0, -90)
+
+        first = engine.step(action, 0.5).state
+        second = engine.step(action, 0.5).state
+        engine.lander.getPosition().setXY(0, 0)
+
+        self.assertEqual(first.position, (50, 42.5))
+        self.assertEqual(first.velocity, (0, 5))
+        self.assertEqual(second.position, (50, 47.5))
+        self.assertEqual(second.velocity, (0, 10))
+
+    def test_flight_lands_and_pauses_at_contact(self):
+        engine = self.make_engine(start_y=90)
+        # Retain the desktop behavior test without starting its UI or planning thread.
+        simulator = Simulator.__new__(Simulator)
+        simulator.engine = engine
+        simulator.lander = engine.lander
+        simulator.settings = engine.settings
+        simulator.monitor = Mock()
+        simulator.player = Mock()
+        simulator.player.getThrottle.return_value = 0
+        simulator.player.getTheta.return_value = -90
+        simulator.last_step_time = 0
+        simulator.paused = False
+
+        for time_ms in (250, 500, 750, 1000):
+            self.step_at(simulator, time_ms)
+            self.assertFalse(simulator.paused)
+            simulator.monitor.root.after.assert_called_with(
+                simulator.settings.running_step_delay_ms, simulator.step,
+            )
+        self.step_at(simulator, 1250)
+
+        self.assertTrue(simulator.paused)
+        self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
+        self.assertEqual(simulator.lander.getVelocity().getY(), 12.5)
+        simulator.monitor.updateInfo.assert_called_with(0, -90)
+        simulator.monitor.printConsoleMessage.assert_called_once_with("YOU LANDED SUCCESSFULLY")
+        simulator.monitor.root.after.assert_called_with(
+            simulator.settings.paused_step_delay_ms, simulator.step,
+        )
+
+        self.step_at(simulator, 1500)
+        self.assertEqual(simulator.lander.getPosition().getY(), 99.375)
+        self.assertEqual(simulator.player.control.call_count, 5)
+        simulator.monitor.printConsoleMessage.assert_called_once()
+
+    def test_landing_angle_and_speed_limits_are_strict(self):
+        for angle, speed, landed in (
+            (-93.99, 19.99, True),
+            (-86.01, 19.99, True),
+            (-94, 19.99, False),
+            (-86, 19.99, False),
+            (-90, 20, False),
+        ):
+            with self.subTest(angle=angle, speed=speed):
+                engine = self.make_engine(start_y=99.5, angle=angle, speed=speed)
+                result = engine.step(FlightAction(0, angle), 0)
+                expected_event = StepEvent.LANDED if landed else StepEvent.CRASHED
+                self.assertEqual(result.events, (expected_event,))
+
+    def test_contact_with_sloped_terrain_crashes_at_safe_angle_and_speed(self):
+        terrain = Line(V(20, 85), V(50, 100))
+        engine = self.make_engine(terrain=terrain, start_y=100)
+        result = engine.step(FlightAction(0, -90), 0)
+        self.assertEqual(result.events, (StepEvent.CRASHED,))
+
+    def test_one_pixel_clearance_is_not_contact(self):
+        engine = self.make_engine(start_y=99)
+        result = engine.step(FlightAction(0, -90), 0)
+        self.assertEqual(result.events, ())
+
+    def test_collision_pixels_rotate_about_the_center_of_the_craft(self):
+        settings = replace(LanderSettings.from_toml(), lander_width=3, lander_height=3)
+        physics = LanderPhysics(1, V(0, 0), V(0, 10))
+        lander = Lander(50, 40, 0, 100, physics,
+                        collision_pixels=((0, 1), (1, 2)), settings=settings)
+
+        lander.setTheta(-180, settings.apply_immediately)
+        first, second = lander.getCollisionPoints()
+
+        self.assertEqual((first.getX(), first.getY()), (50, 41))
+        self.assertEqual((second.getX(), second.getY()), (51, 40))
+
+
+if __name__ == '__main__':
+    unittest.main()

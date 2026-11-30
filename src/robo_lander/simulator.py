@@ -4,31 +4,12 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 
 from .constants import MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND
+from .engine import Engine, FlightAction, StepEvent
 from .landers import Lander
 from .misc import V
 from .physics import LanderPhysics
 from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
-
-
-class Player:
-    def __init__(self, lander_ref, map_ref, monitor_ref):
-        self.throttle, self.theta = 0, lander_ref.settings.upright_angle
-        self.lander, self.map, self.monitor = lander_ref, map_ref, monitor_ref
-
-    def control(self, dt):
-        raise NotImplementedError
-
-    def getThrottle(self):
-        return self.throttle
-
-    def getTheta(self):
-        return self.theta
-
-    def printConsoleMessage(self, message):
-        self.monitor.printConsoleMessage(message)
-
-    def printErrorMessage(self, message):
-        self.monitor.printErrorMessage(message)
+from .sprites import load_collision_pixels
 
 
 class Simulator:
@@ -37,7 +18,7 @@ class Simulator:
 
     def __init__(self, map_ref, root, *, settings: SimulatorSettings | None = None,
                  lander_settings: LanderSettings | None = None,
-                 physics_settings: LanderPhysicsSettings | None = None):
+                 physics_settings: LanderPhysicsSettings | None = None, load_cached=True):
         from .gui import Monitor
         from .player import Pilot
 
@@ -50,8 +31,13 @@ class Simulator:
         self.keys = [False] * self.KEY_TABLE_SIZE
         gravity = map_ref.getGravity()
         physics = LanderPhysics(physics_settings.vehicle_mass, V(0, 0), gravity, settings=physics_settings)
-        self.lander = Lander(map_ref.getStartingX(), map_ref.getStartingY(), gravity.getY(),
-                             self.settings.initial_fuel, physics, root, settings=self.lander_settings)
+        self.lander = Lander(
+            map_ref.getStartingX(), map_ref.getStartingY(), gravity.getY(),
+            self.settings.initial_fuel, physics,
+            collision_pixels=load_collision_pixels(self.lander_settings),
+            settings=self.lander_settings,
+        )
+        self.engine = Engine(map_ref, self.lander, settings=self.settings)
         map_ref.checkCollision(self.lander.getCollisionPoints())
         self.monitor = Monitor(root, self.lander, map_ref)
         root.bind("<KeyPress>", self.keyPressed)
@@ -65,7 +51,7 @@ class Simulator:
 
         def plan_route():
             try:
-                player = Pilot(self.lander, map_ref, self.monitor, messages.put)
+                player = Pilot(self.lander, map_ref, messages.put, load_cached=load_cached)
             except Exception as exc:
                 planned.set_exception(exc)
             else:
@@ -93,7 +79,13 @@ class Simulator:
             self.monitor.printConsoleMessage("Route planning failed. See Errors for details.")
             self.monitor.printErrorMessage(f"{type(exc).__name__}: {exc}")
             return
-        self.plannerWindow = self.player.path_planner.showMap(root)
+        self.player.report = self.monitor.printConsoleMessage
+        minimap = self.player.path_planner.minimap
+        self.plannerWindow = None
+        if minimap is not None:
+            from .gui import DisplayImage
+
+            self.plannerWindow = DisplayImage(minimap, root)
         root.title(self.monitor.TITLE + "  PAUSED")
         self.monitor.printConsoleMessage("Press R to start the simulation.")
         root.after_idle(root.lift)
@@ -110,16 +102,13 @@ class Simulator:
         self.last_step_time = now
         if not self.paused:
             self.player.control(self.dt)
-            self.lander.setThrottle(self.player.getThrottle(), self.dt)
-            self.lander.setTheta(self.player.getTheta(), self.dt)
-            self.lander.move(self.dt)
-            self.monitor.updateInfo(self.lander.getThrottle(), self.lander.getTheta())
-            if self.map.checkCollision(self.lander.getCollisionPoints()):
-                if (abs(self.lander.getTheta() - self.lander_settings.upright_angle) < self.settings.landing_angle_tolerance
-                        and self.lander.getVelocity().getDistance() < self.settings.landing_speed_limit
-                        and self.map.checkIfClosestLineIsHorizontal()):
+            action = FlightAction(self.player.getThrottle(), self.player.getTheta())
+            result = self.engine.step(action, self.dt)
+            self.monitor.updateInfo(result.state.throttle, result.state.angle)
+            for event in result.events:
+                if event == StepEvent.LANDED:
                     self.monitor.printConsoleMessage("YOU LANDED SUCCESSFULLY")
-                else:
+                elif event == StepEvent.CRASHED:
                     self.monitor.printConsoleMessage("YOU CRASHED")
                 self.paused = True
         self.monitor.root.after(self.settings.paused_step_delay_ms if self.paused else self.settings.running_step_delay_ms,

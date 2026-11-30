@@ -20,7 +20,7 @@ The window opens in **Planning Route**. Follow progress in the **Console**. When
 | Velocity | **X/Y** are the velocity components, **D** is speed, and **A** is the direction of travel in degrees. **AccX/AccY** are acceleration components. The panel also shows mass. Positive **X** points right and positive **Y** points down. |
 | Console and Errors | Scrollable logs. The Console shows planning progress, waypoint counts, pause and resume messages, and the landing or crash result. Errors shows details such as a planning exception. |
 
-The separate **Path Planner** window shows the planned route over the planning grid. It stays fixed while the craft flies. Minimize it to return to the flight view. Closing that preview also closes the simulator in this version. To view a plan by itself, run `uv run robo-lander-python path-planner simple.json`.
+When the pilot computes a fresh route, the separate **Path Planner** window shows it over the planning grid. It stays fixed while the craft flies. Minimize it to return to the flight view. Closing that preview also closes the simulator in this version. Cached routes open directly to the flight view. To view a plan by itself, run `uv run robo-lander-python path-planner simple.json`.
 
 | Key | Action in the main simulator window |
 | --- | --- |
