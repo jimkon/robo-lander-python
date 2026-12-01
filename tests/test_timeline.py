@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from robo_lander.engine import FlightAction, FlightState, StepEvent, StepResult
-from robo_lander.timeline import TimelineLogger
+from robo_lander.core.engine import FlightAction, FlightState, StepEvent, StepResult
+from robo_lander.simulation.timeline import TimelineLogger
 
 
 class TimelineLoggerTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class TimelineLoggerTests(unittest.TestCase):
         state = FlightState((20, 30), (0, 0), (0, 0), 0, -90, 100, 1)
         action = FlightAction(5, -90)
         with tempfile.TemporaryDirectory() as directory, patch(
-            "robo_lander.timeline.TIMELINE_DIR", Path(directory) / "timelines"
+            "robo_lander.simulation.timeline.TIMELINE_DIR", Path(directory) / "timelines"
         ):
             logger = TimelineLogger.for_map("maze.json")
             self.assertEqual(logger.output_path, Path(directory) / "timelines" / "maze_temp.json")
@@ -116,7 +116,7 @@ class TimelineLoggerTests(unittest.TestCase):
         first = FlightState((20, 30), (0, 0), (0, 0), 0, -90, 100, 1)
         second = FlightState((50, 60), (0, 0), (0, 0), 0, -90, 100, 1)
         with tempfile.TemporaryDirectory() as directory, patch(
-            "robo_lander.timeline.TIMELINE_DIR", Path(directory)
+            "robo_lander.simulation.timeline.TIMELINE_DIR", Path(directory)
         ):
             first_logger = TimelineLogger.for_map("maze")
             second_logger = TimelineLogger.for_map("maze")

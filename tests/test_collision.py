@@ -1,9 +1,9 @@
 import math
 import unittest
 
-from robo_lander.collision import BoxCollisionDetector
-from robo_lander.maps import Map
-from robo_lander.misc import Line, V
+from robo_lander.core.collision import BoxCollisionDetector
+from robo_lander.maps.model import Map
+from robo_lander.utils.geometry import Line, V
 
 
 class BoxCollisionDetectorTests(unittest.TestCase):

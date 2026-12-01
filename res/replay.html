@@ -11,15 +11,62 @@
 <div class="controls"><button id="play" disabled>▶ Play</button><button id="start" disabled>⏮ Start</button><input id="frame" type="range" min="0" max="0" value="0" disabled><span id="counter">0 / 0</span><label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label><label><input id="smooth" type="checkbox" checked> Smooth graphics</label></div>
 <script id="embeddedReplay" type="application/json">null</script>
 <script>
-const $=id=>document.getElementById(id), canvas=$('scene'),ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=$('smooth').checked;let records=[],mapData=null,index=0,playing=false,timer=null,landerImage=null,landerConfig={};
+const $=id=>document.getElementById(id), canvas=$('scene'),ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=$('smooth').checked;let records=[],mapData=null,index=0,landerImage=null,landerConfig={};
+let playing = false;
+let animationFrame = null;
+let playhead = 0;
+let lastFrameTime = 0;
+let playbackRate = Number($('speed').value);
 function fmt(n){return Number.isFinite(Number(n))?Number(n).toFixed(2):'—'}
 function render(){ctx.clearRect(0,0,700,500);ctx.fillStyle='#000';ctx.fillRect(0,0,700,500);if(!records.length||!mapData)return;const lines=mapData.lines||[],pts=lines.flatMap(l=>l.points||[]);if(!pts.length)return;const s=1;const X=x=>x,Y=y=>y;
 ctx.lineWidth=1.5;for(const l of lines){for(let i=1;i<l.points.length;i++){const a=l.points[i-1],b=l.points[i];ctx.strokeStyle=a[1]===b[1]?'#3478d4':'#eee';ctx.beginPath();ctx.moveTo(X(a[0]),Y(a[1]));ctx.lineTo(X(b[0]),Y(b[1]));ctx.stroke()}}
 const st=records[index].state,p=st.position||[0,0],angle=(Number(st.angle)||0)*Math.PI/180;const cx=X(p[0]),cy=Y(p[1]),w=(landerConfig.width||21)*s,h=(landerConfig.height||21)*s;ctx.save();ctx.translate(cx,cy);ctx.rotate(angle-(landerConfig.uprightAngle||-90)*Math.PI/180);if(landerImage){ctx.drawImage(landerImage,-w/2,-h/2,w,h);if(st.throttle>0){ctx.strokeStyle='red';ctx.lineWidth=Math.max(1,s);const flame=Math.min(landerConfig.maxFlameLength||20,(landerConfig.maxFlameLength||20)*st.throttle/(landerConfig.maxThrottle||20));for(const stroke of (landerConfig.flameStrokes||[])){ctx.beginPath();ctx.moveTo(stroke[0]*s,(landerConfig.flameOriginY||8)*s);ctx.lineTo(stroke[0]*s,(landerConfig.flameOriginY||8)*s+flame*s);ctx.stroke()}}}ctx.restore();
 const vel=st.velocity||[],r=records[index];$('step').textContent=r.step??index;$('time').textContent=fmt(r.time)+' s';$('position').textContent=`${fmt(p[0])}, ${fmt(p[1])}`;$('velocity').textContent=`${fmt(vel[0])}, ${fmt(vel[1])}`;$('throttle').textContent=fmt(st.throttle);$('angle').textContent=fmt(st.angle)+'°';$('fuel').textContent=fmt(st.fuel);$('action').textContent=r.action?`T ${fmt(r.action.throttle)} / A ${fmt(r.action.angle)}`:'—';$('event').textContent=(r.events||[]).join(', ')||'—';$('counter').textContent=`${index+1} / ${records.length}`;$('status').textContent=(r.events||[]).length?'Flight ended':'Replay ready';$('frame').value=index}
-function setPlaying(value){playing=value;$('play').textContent=playing?'⏸ Pause':'▶ Play';if(timer)clearTimeout(timer);if(playing)tick()}
-function tick(){if(!playing)return;if(index>=records.length-1){setPlaying(false);return}index++;render();const a=Number(records[index-1].time),b=Number(records[index].time),delay=Math.max(15,((b-a)||.01)*1000/Number($('speed').value));timer=setTimeout(tick,delay)}
-$('play').onclick=()=>setPlaying(!playing);$('start').onclick=()=>{setPlaying(false);index=0;render()};$('frame').oninput=()=>{setPlaying(false);index=Number($('frame').value);render()};$('speed').onchange=()=>{if(playing)setPlaying(true)};
+function advanceClock(now) {
+    const elapsed = Math.max(0, now - lastFrameTime);
+    playhead += elapsed * playbackRate / 1000;
+    lastFrameTime += elapsed;
+}
+
+function setPlaying(value) {
+    if (playing && !value) advanceClock(performance.now());
+    playing = value && index < records.length - 1;
+    $('play').textContent = playing ? '⏸ Pause' : '▶ Play';
+    if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+    animationFrame = null;
+    if (playing) {
+        lastFrameTime = performance.now();
+        animationFrame = requestAnimationFrame(tick);
+    }
+}
+
+function tick(now) {
+    animationFrame = null;
+    advanceClock(now);
+    const previousIndex = index;
+    // Catch up to simulated time even when several records fall between redraws.
+    while (index < records.length - 1 && Number(records[index + 1].time) <= playhead) {
+        index++;
+    }
+    if (index !== previousIndex) render();
+    if (index === records.length - 1) setPlaying(false);
+    else animationFrame = requestAnimationFrame(tick);
+}
+
+function seek(frame) {
+    setPlaying(false);
+    index = frame;
+    playhead = Number(records[index].time);
+    render();
+}
+
+$('play').onclick = () => setPlaying(!playing);
+$('start').onclick = () => seek(0);
+$('frame').oninput = () => seek(Number($('frame').value));
+$('speed').onchange = () => {
+    if (playing) advanceClock(performance.now());
+    playbackRate = Number($('speed').value);
+};
 $('smooth').onchange=()=>{ctx.imageSmoothingEnabled=$('smooth').checked;render()};
-const embedded=JSON.parse($('embeddedReplay').textContent||'null');if(embedded){records=embedded.timeline;mapData=embedded.map;landerConfig=embedded.lander;$('frame').max=records.length-1;$('frame').disabled=false;$('play').disabled=false;$('start').disabled=false;landerImage=new Image();landerImage.onload=render;landerImage.src=embedded.sprite;render()}else{$('status').textContent='Generate a replay from a timeline using the CLI';render()}
+const embedded=JSON.parse($('embeddedReplay').textContent||'null');if(embedded){records=embedded.timeline;mapData=embedded.map;landerConfig=embedded.lander;$('frame').max=records.length-1;$('frame').disabled=false;$('play').disabled=false;$('start').disabled=false;landerImage=new Image();landerImage.onload=render;landerImage.src=embedded.sprite;seek(0)}else{$('status').textContent='Generate a replay from a timeline using the CLI';render()}
 </script></body></html>

@@ -90,7 +90,7 @@ uv run robo-lander-python simulate maze -o maze-desktop.json
 uv run robo-lander-python simulate-headless maze -o maze-headless.jsonl
 ```
 
-The headless command uses the same autopilot, physics, and collision sprite as the desktop app. It advances without sleeping, using a fixed time step of 0.01 seconds by default. Change it with `--dt`, or set a different `--max-steps` limit. The command stops on contact or when it reaches the step limit.
+The headless command uses the same autopilot, physics, and collision sprite as the desktop app. It advances without sleeping, using a fixed time step of 0.01 seconds by default. Change it with `--dt`, or use `--max-steps` to override the default limit of 100,000 steps. The command stops on contact or when it reaches the step limit.
 
 Each timeline starts with the initial state at step zero. Later records contain the step number, simulated time in seconds, requested action, applied flight state, and events. An explicit `-o` path must name a new file. Use a `.jsonl` suffix for the existing one-record-per-line format. Code can also supply a `timeline_logger` to either runner. Route caching is independent of the timeline path.
 

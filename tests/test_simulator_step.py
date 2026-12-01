@@ -3,14 +3,14 @@ import unittest
 from dataclasses import replace
 from unittest.mock import Mock, patch
 
-from robo_lander.collision import BoxCollisionDetector, CollisionDetector, CollisionResult
-from robo_lander.engine import Engine, FlightAction, StepEvent
-from robo_lander.landers import Lander
-from robo_lander.maps import Map
-from robo_lander.misc import Line, V
-from robo_lander.physics import LanderPhysics
+from robo_lander.core.collision import BoxCollisionDetector, CollisionDetector, CollisionResult
+from robo_lander.core.engine import Engine, FlightAction, StepEvent
+from robo_lander.core.landers import Lander
+from robo_lander.maps.model import Map
+from robo_lander.utils.geometry import Line, V
+from robo_lander.core.physics import LanderPhysics
 from robo_lander.settings import LanderSettings, SimulatorSettings
-from robo_lander.simulator import TkSimulator
+from robo_lander.simulation.simulator import TkSimulator
 
 
 class SimulatorStepTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class SimulatorStepTests(unittest.TestCase):
                       collision_detector=BoxCollisionDetector())
 
     def step_at(self, simulator, time_ms):
-        with patch("robo_lander.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
+        with patch("robo_lander.simulation.simulator.time.monotonic_ns", return_value=time_ms * 1_000_000):
             return simulator.step()
 
     def test_step_applies_controls_before_physics_and_checks_contact_after_moving(self):
@@ -147,7 +147,7 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertFalse(simulator.resume())
         self.assertFalse(simulator.reset())
         simulator.prepare_flight(player)
-        with patch("robo_lander.simulator.time.monotonic_ns", return_value=250_000_000):
+        with patch("robo_lander.simulation.simulator.time.monotonic_ns", return_value=250_000_000):
             self.assertTrue(simulator.resume())
         self.assertIsNotNone(self.step_at(simulator, 500))
         self.assertTrue(simulator.pause())
@@ -157,7 +157,8 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertEqual(simulator.engine.snapshot().position, (50, 40))
         self.assertEqual(simulator.engine.snapshot().fuel, simulator.settings.reset_fuel)
         self.assertIs(simulator.player, player)
-        simulator.close()
+        with patch("robo_lander.simulation.replay.build_replay_html"):
+            simulator.close()
 
     def test_contact_with_sloped_terrain_crashes_at_safe_angle_and_speed(self):
         terrain = Line(V(20, 85), V(50, 100))

@@ -18,7 +18,7 @@ from .timeline import TimelineLogger
 
 
 DEFAULT_STEP_SECONDS = 0.01
-DEFAULT_MAX_STEPS = 30_000
+DEFAULT_MAX_STEPS = 100_000
 
 
 class BaseSimulator(ABC):

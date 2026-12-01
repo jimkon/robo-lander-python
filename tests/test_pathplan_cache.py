@@ -5,11 +5,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from robo_lander.maps import Map
-from robo_lander.misc import Line, V
-from robo_lander.player import PathPlanner, Pilot
+from robo_lander.maps.model import Map
+from robo_lander.utils.geometry import Line, V
+from robo_lander.solutions.player import PathPlanner, Pilot
 from robo_lander.settings import LanderSettings
-from robo_lander.simulator import HeadlessSimulator
+from robo_lander.simulation.simulator import HeadlessSimulator
 
 
 class PathPlanCacheTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class PathPlanCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             options = {"dt": 0.01, "max_steps": 500, "report": reports.append}
-            with patch("robo_lander.player.PATH_PLAN_CACHE_DIR", root / "pathplans"), \
+            with patch("robo_lander.solutions.player.PATH_PLAN_CACHE_DIR", root / "pathplans"), \
                     patch.object(Pilot, "MAX_SAFETY_GAP", 0):
                 with patch.object(PathPlanner, "load", side_effect=AssertionError("cache read disabled")):
                     first_outcome = HeadlessSimulator(
