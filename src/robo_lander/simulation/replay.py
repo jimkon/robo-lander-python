@@ -38,10 +38,7 @@ def build_replay_html(timeline_path, map_path=None, output_path=None):
                           "uprightAngle": settings.upright_angle, "maxThrottle": settings.max_throttle,
                           "maxFlameLength": settings.max_flame_length, "flameOriginY": settings.flame_origin_y,
                           "flameStrokes": settings.flame_strokes}}
-    template_path = Path(__file__).resolve().parents[2] / "replay.html"
-    # The repository template is outside the package; support installed source layouts too.
-    if not template_path.is_file():
-        template_path = Path(__file__).resolve().parents[3] / "replay.html"
+    template_path = PROJECT_RES / "replay.html"
     html = template_path.read_text(encoding="utf-8")
     marker = '<script id="embeddedReplay" type="application/json">null</script>'
     html = html.replace(marker, '<script id="embeddedReplay" type="application/json">' +
