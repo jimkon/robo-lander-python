@@ -21,7 +21,14 @@ def _read_timeline(path: Path):
 def build_replay_html(timeline_path, map_path=None, output_path=None):
     timeline_path = Path(timeline_path)
     records = _read_timeline(timeline_path)
-    map_path = Path(map_path) if map_path else MAPS_DIR / f"{timeline_path.name.split('_')[0]}.json"
+    if map_path:
+        map_path = Path(map_path)
+        if not map_path.is_absolute() and not map_path.is_file():
+            candidate = MAPS_DIR / map_path
+            if candidate.is_file():
+                map_path = candidate
+    else:
+        map_path = MAPS_DIR / f"{timeline_path.name.split('_')[0]}.json"
     map_data = json.loads(map_path.read_text(encoding="utf-8"))
     settings = LanderSettings.from_toml()
     sprite = base64.b64encode((PROJECT_RES / "lander.png").read_bytes()).decode("ascii")

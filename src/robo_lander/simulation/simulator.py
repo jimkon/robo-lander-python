@@ -93,6 +93,11 @@ class BaseSimulator(ABC):
         if not self._closed:
             self._closed = True
             self.timeline_logger.close()
+            if self._recording_started:
+                from .replay import build_replay_html
+
+                build_replay_html(self.timeline_logger.output_path,
+                                  map_path=getattr(self.map, "name", None))
 
 
 class HeadlessSimulator(BaseSimulator):
