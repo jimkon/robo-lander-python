@@ -114,5 +114,91 @@ class HashMapCollisionDetector(CollisionDetector):
 
 
 class FastPixelDistanceCollisionDetector(CollisionDetector):
-    pass
+    def __init__(self, map_ref: Map, lander_ref: Lander):
+        self.map_ref = map_ref
+        self.lander_ref = lander_ref
+
+        self.all_wall_points = None
+        self.all_landing_points = None
+        self.init_touch_points()
+
+
+    def init_touch_points(self) -> None:
+        all_wall_points = []
+        all_landing_points = []
+
+        wall_lines = self.map_ref.getLines()
+        for line in wall_lines:
+            points = line.getPoints()
+            if len(points) == 1:
+                points = points * 2
+
+            for i in range(len(points) - 1):
+                p1, p2 = points[i], points[i + 1]
+                start = np.array([p1.getIntX(), p1.getIntY()])
+                end = np.array([p2.getIntX(), p2.getIntY()])
+                steps = int(np.abs(end - start).max())
+                # intermediate_points = np.rint(np.linspace(start, end, num=steps + 1)).astype(int).tolist()
+                intermediate_points = np.linspace(start, end, num=steps + 1).astype(int).tolist()
+                # segment = (p1, p2)
+                # is_landing_point = p1[0] == p2[0] and p1[1] != p2[1]
+                is_landing_point = p1.getIntY() == p2.getIntY() and p1.getIntX() != p2.getIntX()
+
+                if is_landing_point:
+                    all_landing_points.extend(intermediate_points)
+                else:
+                    all_wall_points.extend(intermediate_points)
+
+        self.all_wall_points = np.array(all_wall_points)
+        self.all_landing_points = np.array(all_landing_points)
+
+    @staticmethod
+    def check_contact(point, other_points, min_dist_threshold=0.0) -> int | None:
+        if len(other_points) == 0:
+            return None
+
+        dists = np.linalg.norm(other_points-point, axis=1)
+        argmin = np.argmin(dists)
+        min_dist = dists[argmin]
+        if min_dist <= min_dist_threshold:
+            return int(argmin)
+        return None
+
+
+    def check_contact_with_wall(self, point):
+        if len(self.all_wall_points) == 0:
+            return None
+
+        contact_point_idx = self.check_contact(point, self.all_wall_points)
+        if contact_point_idx is None:
+            return None
+
+        contact_point = self.all_wall_points[contact_point_idx]
+        segment = (V(contact_point[0], contact_point[1]), V(contact_point[0], contact_point[1]+1))
+        return segment
+
+    def check_contact_with_landing_base(self, point):
+        if len(self.all_landing_points) == 0:
+            return None
+
+        contact_point_idx = self.check_contact(point, self.all_landing_points)
+        if contact_point_idx is None:
+            return None
+
+        contact_point = self.all_landing_points[contact_point_idx]
+        segment = (V(contact_point[0], contact_point[1]), V(contact_point[0]+1, contact_point[1]))
+        return segment
+
+    def detect(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
+        for collision_point in collision_points:
+            point = (collision_point.getIntX(), collision_point.getIntY())
+            wall_segment = self.check_contact_with_wall(point)
+            if wall_segment is not None:
+                return CollisionResult(True, wall_segment, {})
+
+            landing_base_segment = self.check_contact_with_landing_base(point)
+            if landing_base_segment is not None:
+                return CollisionResult(True, landing_base_segment, {})
+
+        return CollisionResult(False, None, {})
 
