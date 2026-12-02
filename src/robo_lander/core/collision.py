@@ -75,12 +75,9 @@ class BoxCollisionDetector:
 
 
 class HashMapCollisionDetector(CollisionDetector):
-    def __init__(self, map_ref: Map, lander_ref: Lander,
-                 simulation_window=tuple[int, int]):
+    def __init__(self, map_ref: Map, lander_ref: Lander):
         self.map_ref = map_ref
         self.lander_ref = lander_ref
-        # self.collision_box_max_x = simulation_window[0]
-        # self.collision_box_max_y = simulation_window[1]
 
         self.lookup = None
         self.init_lookup()
