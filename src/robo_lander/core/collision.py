@@ -1,9 +1,13 @@
-﻿from collections.abc import Mapping, Sequence
+﻿import dataclasses
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+import numpy as np
+
+from .landers import Lander
 from ..maps.model import Map
-from ..utils.geometry import V
+from ..utils.geometry import V, Line
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,4 +71,64 @@ class BoxCollisionDetector:
             if line_has_contact:
                 return CollisionResult(True, closest_segment, measurements)
         return CollisionResult(False, closest_segment, measurements)
+
+
+@dataclass(frozen=True, slots=True)
+class OverlayCollisionResult:
+    contact: bool
+    is_horizontal: bool | None
+    measurements: dict = dataclasses.field(default_factory=dict)
+
+
+class HashMapCollisionDetector(CollisionDetector):
+    def __init__(self, map_ref: Map, lander_ref: Lander,
+                 simulation_window=tuple[int, int]):
+        self.map_ref = map_ref
+        self.lander_ref = lander_ref
+        # self.collision_box_max_x = simulation_window[0]
+        # self.collision_box_max_y = simulation_window[1]
+
+        self.lookup = None
+        self.init_lookup()
+
+    def init_lookup(self) -> None:
+        lookup = {}
+        wall_lines = self.map_ref.getLines()
+
+        for line_index, line in enumerate(wall_lines):
+            points = line.getPoints()
+            if len(points) == 0:
+                # continue
+                raise NotImplementedError("Collision detection needs at least two points: len(points) == 0")
+            if len(points) == 1:
+                # points = [points[0]]*2
+                raise NotImplementedError("Collision detection needs at least two points: len(points) == 1")
+
+            for i in range(len(points) - 1):
+                p1, p2 = points[i], points[i + 1]
+                start = np.array([p1.getIntX(), p1.getIntY()])
+                end = np.array([p2.getIntX(), p2.getIntY()])
+                steps = int(np.abs(end - start).max())
+                # intermediate_points = np.rint(np.linspace(start, end, num=steps + 1)).astype(int).tolist()
+                intermediate_points = np.linspace(start, end, num=steps + 1).astype(int).tolist()
+                is_landing_base = bool(start[1] == end[1])
+                for inter_point in intermediate_points:
+                    lookup[tuple(inter_point)] = {
+                        "line_index": line_index,
+                        "landing_base": is_landing_base,
+                        "point": inter_point
+                    }
+        self.lookup = lookup
+
+    def detect(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
+        for collision_point in collision_points:
+            point = (collision_point.getIntX(), collision_point.getIntY())
+            if point not in self.lookup:
+                continue
+
+            lookup_result = self.lookup[point]
+            return OverlayCollisionResult(True, lookup_result["landing_base"], {})
+
+
+        return OverlayCollisionResult(False, None, {})
 
