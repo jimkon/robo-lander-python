@@ -78,3 +78,17 @@ class BoxCollisionDetectorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "at least one craft point"):
             self.detector.detect(terrain, [])
+
+    def test_single_point_contact_uses_distance_and_is_not_a_landing_base(self):
+        point = V(20, 10)
+        terrain = Map([Line(), Line(point)])
+
+        for y, contact in ((10, True), (10.75, True), (11, False)):
+            with self.subTest(y=y):
+                result = self.detector.detect(terrain, [V(20, y)])
+
+                self.assertIs(result.contact, contact)
+                self.assertFalse(result.is_horizontal)
+                self.assertEqual(result.closest_segment, (point, point))
+                self.assertEqual(set(result.measurements), {(1, 0)})
+                self.assertEqual(result.measurements[1, 0].distance, y - 10)

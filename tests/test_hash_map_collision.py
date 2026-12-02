@@ -46,3 +46,21 @@ class HashMapCollisionDetectorTests(unittest.TestCase):
         self.assertFalse(result.contact)
         self.assertFalse(result.is_horizontal)
         self.assertEqual(result.measurements, {})
+
+    def test_empty_lines_are_skipped(self):
+        terrain = Map([Line(), Line(V(10, 10), V(30, 10))])
+
+        self.assertTrue(self.detect(terrain, [V(20, 10)]).contact)
+        self.assertFalse(self.detect(Map([Line()]), [V(0, 0)]).contact)
+
+    def test_single_point_contact_is_not_a_landing_base(self):
+        point = V(20, 10)
+        terrain = Map([Line(point)])
+
+        result = self.detect(terrain, [V(20, 10)])
+
+        self.assertTrue(result.contact)
+        self.assertFalse(result.is_horizontal)
+        self.assertEqual(result.closest_segment, (point, point))
+        self.assertEqual(result.measurements, {})
+        self.assertFalse(self.detect(terrain, [V(21, 10)]).contact)

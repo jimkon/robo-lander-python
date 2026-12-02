@@ -28,7 +28,7 @@ class CollisionResult:
         if self.closest_segment is None:
             return False
         first, second = self.closest_segment
-        return first.getIntY() == second.getIntY()
+        return first.getIntY() == second.getIntY() and first.getIntX() != second.getIntX()
 
 
 class CollisionDetector(Protocol):
@@ -46,13 +46,15 @@ class BoxCollisionDetector:
         closest_distance = None
         for line_index, line in enumerate(map_ref.getLines()):
             points = line.getPoints()
+            if len(points) == 1:
+                points = points * 2
             line_has_contact = False
             line_distance = None
             line_segment = None
             for segment_index, (first, second) in enumerate(zip(points, points[1:])):
                 nearest = None
                 for craft_point in collision_points:
-                    terrain_point = craft_point.getPointClosestToLine(first, second)
+                    terrain_point = first if first is second else craft_point.getPointClosestToLine(first, second)
                     distance = terrain_point.getDistance(craft_point)
                     if nearest is None or distance < nearest.distance:
                         nearest = SegmentDistance(distance, craft_point, terrain_point)
@@ -89,12 +91,8 @@ class HashMapCollisionDetector(CollisionDetector):
 
         for line in wall_lines:
             points = line.getPoints()
-            if len(points) == 0:
-                # continue
-                raise NotImplementedError("Collision detection needs at least two points: len(points) == 0")
             if len(points) == 1:
-                # points = [points[0]]*2
-                raise NotImplementedError("Collision detection needs at least two points: len(points) == 1")
+                points = points * 2
 
             for i in range(len(points) - 1):
                 p1, p2 = points[i], points[i + 1]
@@ -116,4 +114,8 @@ class HashMapCollisionDetector(CollisionDetector):
                 return CollisionResult(True, segment, {})
 
         return CollisionResult(False, None, {})
+
+
+class FastPixelDistanceCollisionDetector(CollisionDetector):
+    pass
 
