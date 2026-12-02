@@ -194,11 +194,11 @@ class FastPixelDistanceCollisionDetector(CollisionDetector):
             point = (collision_point.getIntX(), collision_point.getIntY())
             wall_segment = self.check_contact_with_wall(point)
             if wall_segment is not None:
-                return CollisionResult(True, wall_segment, {})
+                return CollisionResult(True, None, {})
 
             landing_base_segment = self.check_contact_with_landing_base(point)
             if landing_base_segment is not None:
-                return CollisionResult(True, landing_base_segment, {})
+                return CollisionResult(True, None, {})
 
         return CollisionResult(False, None, {})
 

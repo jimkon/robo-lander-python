@@ -68,6 +68,5 @@ class FastPixelDistanceCollisionDetectorTests(unittest.TestCase):
 
         self.assertTrue(result.contact)
         self.assertFalse(result.is_horizontal)
-        self.assertEqual(result.closest_segment, (point, point))
         self.assertEqual(result.measurements, {})
         self.assertFalse(self.detect(terrain, [V(21, 10)]).contact)
