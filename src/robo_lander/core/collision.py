@@ -1,5 +1,4 @@
-﻿import dataclasses
-from collections.abc import Mapping, Sequence
+﻿from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -7,7 +6,7 @@ import numpy as np
 
 from .landers import Lander
 from ..maps.model import Map
-from ..utils.geometry import V, Line
+from ..utils.geometry import V
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,13 +72,6 @@ class BoxCollisionDetector:
         return CollisionResult(False, closest_segment, measurements)
 
 
-@dataclass(frozen=True, slots=True)
-class OverlayCollisionResult:
-    contact: bool
-    is_horizontal: bool | None
-    measurements: dict = dataclasses.field(default_factory=dict)
-
-
 class HashMapCollisionDetector(CollisionDetector):
     def __init__(self, map_ref: Map, lander_ref: Lander,
                  simulation_window=tuple[int, int]):
@@ -95,7 +87,7 @@ class HashMapCollisionDetector(CollisionDetector):
         lookup = {}
         wall_lines = self.map_ref.getLines()
 
-        for line_index, line in enumerate(wall_lines):
+        for line in wall_lines:
             points = line.getPoints()
             if len(points) == 0:
                 # continue
@@ -111,24 +103,17 @@ class HashMapCollisionDetector(CollisionDetector):
                 steps = int(np.abs(end - start).max())
                 # intermediate_points = np.rint(np.linspace(start, end, num=steps + 1)).astype(int).tolist()
                 intermediate_points = np.linspace(start, end, num=steps + 1).astype(int).tolist()
-                is_landing_base = bool(start[1] == end[1])
+                segment = (p1, p2)
                 for inter_point in intermediate_points:
-                    lookup[tuple(inter_point)] = {
-                        "line_index": line_index,
-                        "landing_base": is_landing_base,
-                        "point": inter_point
-                    }
+                    lookup[tuple(inter_point)] = segment
         self.lookup = lookup
 
     def detect(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
         for collision_point in collision_points:
             point = (collision_point.getIntX(), collision_point.getIntY())
-            if point not in self.lookup:
-                continue
+            segment = self.lookup.get(point)
+            if segment is not None:
+                return CollisionResult(True, segment, {})
 
-            lookup_result = self.lookup[point]
-            return OverlayCollisionResult(True, lookup_result["landing_base"], {})
-
-
-        return OverlayCollisionResult(False, None, {})
+        return CollisionResult(False, None, {})
 
