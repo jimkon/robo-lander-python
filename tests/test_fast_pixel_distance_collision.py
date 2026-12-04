@@ -70,3 +70,20 @@ class FastPixelDistanceCollisionDetectorTests(unittest.TestCase):
         self.assertFalse(result.is_horizontal)
         self.assertEqual(result.measurements, {})
         self.assertFalse(self.detect(terrain, [V(21, 10)]).contact)
+
+    def test_grouped_matches_sequential_contact_order(self):
+        terrain = Map([Line(V(10, 10), V(30, 10), V(30, 20))])
+        pad, wall, corner = V(20, 10), V(30, 15), V(30, 10)
+        grouped = FastPixelDistanceCollisionDetector(terrain, Mock(spec=Lander), grouped=True)
+        sequential = FastPixelDistanceCollisionDetector(terrain, Mock(spec=Lander), grouped=False)
+        for points, contact, horizontal in (
+            ([], False, False),
+            ([pad, wall], True, True),
+            ([wall, pad], True, False),
+            ([corner, pad], True, False),
+        ):
+            with self.subTest(points=points):
+                result = grouped.detect(terrain, points)
+                self.assertEqual(result, sequential.detect(terrain, points))
+                self.assertIs(result.contact, contact)
+                self.assertIs(result.is_horizontal, horizontal)

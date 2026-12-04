@@ -22,9 +22,12 @@ class CollisionResult:
     closest_segment: tuple[V, V] | None
     # Keys are (polyline index, segment index) in map order.
     measurements: Mapping[tuple[int, int], SegmentDistance]
+    horizontal_contact: bool | None = None
 
     @property
     def is_horizontal(self) -> bool:
+        if self.horizontal_contact is not None:
+            return self.horizontal_contact
         if self.closest_segment is None:
             return False
         first, second = self.closest_segment
@@ -114,9 +117,10 @@ class HashMapCollisionDetector(CollisionDetector):
 
 
 class FastPixelDistanceCollisionDetector(CollisionDetector):
-    def __init__(self, map_ref: Map, lander_ref: Lander):
+    def __init__(self, map_ref: Map, lander_ref: Lander, grouped=True):
         self.map_ref = map_ref
         self.lander_ref = lander_ref
+        self.grouped = grouped
 
         self.all_wall_points = None
         self.all_landing_points = None
@@ -164,6 +168,15 @@ class FastPixelDistanceCollisionDetector(CollisionDetector):
             return int(argmin)
         return None
 
+    @staticmethod
+    def check_contact_grouped(points, other_points, min_dist_threshold=0.0) -> int | None:
+        if len(points) == 0 or len(other_points) == 0:
+            return None
+
+        dists = np.linalg.norm(points[:, None, :] - other_points[None, :, :], axis=-1)
+        hits = np.flatnonzero((dists <= min_dist_threshold).any(axis=1))
+        return int(hits[0]) if hits.size else None
+
 
     def check_contact_with_wall(self, point):
         if len(self.all_wall_points) == 0:
@@ -190,15 +203,38 @@ class FastPixelDistanceCollisionDetector(CollisionDetector):
         return segment
 
     def detect(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
+        if self.grouped:
+            return self.detect_grouped(map_ref, collision_points)
+        else:
+            return self.detect_seq(map_ref, collision_points)
+
+    def detect_seq(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
         for collision_point in collision_points:
             point = (collision_point.getIntX(), collision_point.getIntY())
-            wall_segment = self.check_contact_with_wall(point)
-            if wall_segment is not None:
+            if self.check_contact(point, self.all_wall_points) is not None:
                 return CollisionResult(True, None, {})
 
-            landing_base_segment = self.check_contact_with_landing_base(point)
-            if landing_base_segment is not None:
-                return CollisionResult(True, None, {})
+            if self.check_contact(point, self.all_landing_points) is not None:
+                return CollisionResult(True, None, {}, horizontal_contact=True)
 
         return CollisionResult(False, None, {})
+
+    def detect_grouped(self, map_ref: Map, collision_points: Sequence[V]) -> CollisionResult:
+        points = np.array([(point.getIntX(), point.getIntY()) for point in collision_points])
+        wall_index = self.check_contact_grouped(points, self.all_wall_points)
+        landing_index = self.check_contact_grouped(points, self.all_landing_points)
+        # Match sequential order, with wall contact winning ties at the same craft point.
+        if landing_index is not None and (wall_index is None or landing_index < wall_index):
+            return CollisionResult(True, None, {}, horizontal_contact=True)
+        return CollisionResult(wall_index is not None, None, {})
+
+
+class FastPixelDistanceCollisionDetectorSeq(FastPixelDistanceCollisionDetector):
+    def __init__(self, map_ref: Map, collision_points: Sequence[V]):
+        super().__init__(map_ref, collision_points, grouped=False)
+
+
+class FastPixelDistanceCollisionDetectorGrouped(FastPixelDistanceCollisionDetector):
+    def __init__(self, map_ref: Map, collision_points: Sequence[V]):
+        super().__init__(map_ref, collision_points, grouped=True)
 

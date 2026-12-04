@@ -9,8 +9,7 @@ from robo_lander.utils.geometry import Line, V
 
 class HashMapCollisionDetectorTests(unittest.TestCase):
     def detect(self, terrain, craft_points):
-        detector = HashMapCollisionDetector(terrain, Mock(spec=Lander), simulation_window=(64, 64))
-        detector.init_lookup()
+        detector = HashMapCollisionDetector(terrain, Mock(spec=Lander))
         return detector.detect(terrain, craft_points)
 
     def test_horizontal_contact_at_segment_interior_and_endpoint(self):
