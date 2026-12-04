@@ -25,6 +25,7 @@ class V:
     SEGMENT_ANGLE_TOLERANCE = 0.1
 
     def __init__(self, x, y):
+        self.x, self.y = 0, 0
         self.setXY(x, y)
 
     def copy(self):

@@ -1,7 +1,7 @@
 ﻿from dataclasses import dataclass
 from enum import StrEnum
 
-from .collision import BoxCollisionDetector, CollisionDetector, CollisionResult
+from .collision import BoxCollisionDetector, CollisionDetector, CollisionResult, HashMapCollisionDetector
 from .landers import Lander
 from ..maps.model import Map
 from ..settings import SimulatorSettings
@@ -53,7 +53,7 @@ class Engine:
         self.map = map_ref
         self.lander = lander
         self.settings = settings if settings is not None else SimulatorSettings.from_toml()
-        self.collision_detector = collision_detector if collision_detector is not None else BoxCollisionDetector()
+        self.collision_detector = collision_detector if collision_detector is not None else HashMapCollisionDetector(map_ref, lander)
         self.last_collision: CollisionResult | None = None
 
     def refresh_collision(self) -> CollisionResult:
