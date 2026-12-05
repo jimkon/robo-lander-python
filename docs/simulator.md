@@ -31,7 +31,7 @@ The GUI translates these keys into `resume()`, `pause()`, and `reset()` commands
 
 Coordinates use the screen convention. **x** increases to the right, **y** increases downward, and angles are measured in degrees from positive **x**. Thus âˆ’90Â° points up, 0Â° points right, and âˆ’180Â° points left. [`V`](../src/robo_lander/utils/geometry.py) stores floating-point components and handles vector math and polar conversion. Drawing and horizontal-contact checks use its integer coordinate helpers, which truncate toward zero and add one if the discarded fraction exceeds 0.5.
 
-During a flight step, throttle moves toward its requested value by up to 10 units per second, then passes through the fuel and throttle limits. The nominal throttle range is 0 to 20. The angle request is clamped to âˆ’180Â° through 0Â°, and the angle moves toward it by up to 45Â° per second. Initialization and reset use the lander settings' `apply_immediately` value as the time-step argument to apply values immediately.
+During a flight step, throttle moves toward its requested value by up to 10 units per second, then passes through the fuel and throttle limits. The nominal throttle range is 0 to 20. The angle request is clamped to âˆ’180Â° through 0Â°, and the angle moves toward it by up to 45Â° per second. The lander stores the requested controls and applies them in `Lander.step(dt)` before advancing physics. Initialization and simulator reset set the starting angle and throttle directly.
 
 `Lander.move(dt)` turns the current throttle and angle into a thrust vector and passes it to `LanderPhysics.computeDisplacement()`. For a nonzero step, the calculation is:
 

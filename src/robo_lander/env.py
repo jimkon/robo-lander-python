@@ -8,7 +8,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from .core.engine import Engine, FlightAction, StepEvent
+from .core.engine import Engine, FlightAction, StepEvent, TurnRateAction
 from .core.landers import Lander
 from .core.physics import LanderPhysics
 from .maps.model import Map
@@ -93,13 +93,11 @@ class RoboLanderEnv(gym.Env):
         throttle = (float(action[0]) + 1) * 0.5 * self.lander_settings.max_throttle
         if self.angle_control == ANGLE_CONTROL_TARGET:
             angle = self.lander_settings.upright_angle + float(action[1]) * self.lander_settings.max_abs_angle
-            self.engine.lander.setTheta(angle, self.lander_settings.apply_immediately)
+            command = FlightAction(throttle, angle)
         else:
-            lander = self.engine.lander
-            angle = lander.getTheta() + float(action[1]) * self.lander_settings.max_angle_change_rate * self.dt
-            angle = min(self.lander_settings.upright_angle + self.lander_settings.max_abs_angle,
-                        max(self.lander_settings.upright_angle - self.lander_settings.max_abs_angle, angle))
-        result = self.engine.step(FlightAction(throttle, angle), self.dt)
+            rate = float(action[1]) * self.lander_settings.max_angle_change_rate
+            command = TurnRateAction(throttle, rate)
+        result = self.engine.step(command, self.dt)
         self.steps += 1
         landed = StepEvent.LANDED in result.events
         crashed = StepEvent.CRASHED in result.events
