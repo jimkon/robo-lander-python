@@ -16,11 +16,15 @@ from .settings import LanderPhysicsSettings, LanderSettings, SimulatorSettings
 from .utils.geometry import V
 from .utils.sprites import load_collision_pixels
 
+ANGLE_CONTROL_TARGET = "target"
+ANGLE_CONTROL_RATE = "rate"
+
 
 class RoboLanderEnv(gym.Env):
     """Fixed-step lander environment.
 
-    Actions are normalized ``[throttle, angle]`` values in ``[-1, 1]``.
+    Actions are normalized ``[throttle, angle]`` values in ``[-1, 1]``. The
+    angle action is a target angle or a turn-rate command, depending on mode.
     Observations are normalized position, velocity, angle, throttle and fuel.
     """
 
@@ -29,17 +33,21 @@ class RoboLanderEnv(gym.Env):
     def __init__(self, map_ref: Map | str | Path = "maze2", *, dt: float = 0.01,
                  max_steps: int = 10_000, settings: SimulatorSettings | None = None,
                  lander_settings: LanderSettings | None = None,
-                 physics_settings: LanderPhysicsSettings | None = None):
+                 physics_settings: LanderPhysicsSettings | None = None,
+                 angle_control: str = ANGLE_CONTROL_TARGET):
         super().__init__()
         if dt <= 0 or not np.isfinite(dt):
             raise ValueError("dt must be a positive, finite number")
         if max_steps < 1:
             raise ValueError("max_steps must be at least 1")
+        if angle_control not in (ANGLE_CONTROL_TARGET, ANGLE_CONTROL_RATE):
+            raise ValueError("angle_control must be 'target' or 'rate'")
         self.map = map_ref if isinstance(map_ref, Map) else Map.load(map_ref)
         self.dt, self.max_steps = float(dt), int(max_steps)
         self.settings = settings or SimulatorSettings.from_toml()
         self.lander_settings = lander_settings or LanderSettings.from_toml()
         self.physics_settings = physics_settings or LanderPhysicsSettings.from_toml()
+        self.angle_control = angle_control
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(8,), dtype=np.float32)
         self.steps = 0
@@ -83,7 +91,14 @@ class RoboLanderEnv(gym.Env):
         if not self.action_space.contains(action):
             raise ValueError(f"action must be a length-2 vector in [-1, 1], got {action}")
         throttle = (float(action[0]) + 1) * 0.5 * self.lander_settings.max_throttle
-        angle = self.lander_settings.upright_angle + float(action[1]) * self.lander_settings.max_abs_angle
+        if self.angle_control == ANGLE_CONTROL_TARGET:
+            angle = self.lander_settings.upright_angle + float(action[1]) * self.lander_settings.max_abs_angle
+            self.engine.lander.setTheta(angle, self.lander_settings.apply_immediately)
+        else:
+            lander = self.engine.lander
+            angle = lander.getTheta() + float(action[1]) * self.lander_settings.max_angle_change_rate * self.dt
+            angle = min(self.lander_settings.upright_angle + self.lander_settings.max_abs_angle,
+                        max(self.lander_settings.upright_angle - self.lander_settings.max_abs_angle, angle))
         result = self.engine.step(FlightAction(throttle, angle), self.dt)
         self.steps += 1
         landed = StepEvent.LANDED in result.events

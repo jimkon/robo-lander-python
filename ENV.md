@@ -30,9 +30,19 @@ Actions are a `float32` vector of shape `(2,)`, with both values in `[-1, 1]`:
 | Index | Meaning | Mapping |
 | --- | --- | --- |
 | `action[0]` | Throttle | `-1` is zero thrust; `1` is maximum throttle |
-| `action[1]` | Target angle | `-1` and `1` map to the configured minimum and maximum angles around upright |
+| `action[1]` | Angle control | Meaning depends on `angle_control`, described below |
 
-Controls are requests to the existing lander model. Its throttle and angle adjustment rates still apply, so the craft may not reach a requested control immediately.
+Choose one angle-control mode when constructing the environment:
+
+```python
+target_env = RoboLanderEnv("maze2", angle_control="target")
+rate_env = RoboLanderEnv("maze2", angle_control="rate")
+```
+
+- `angle_control="target"` (default): `action[1]` selects a target angle across the configured angle range. The lander turns toward it at the configured maximum angle-change rate. It does not change angle instantly.
+- `angle_control="rate"`: `action[1]` directly selects turn direction and speed. `-1` turns at the maximum configured rate in one direction, `1` at the maximum rate in the other direction, and `0` holds the current angle. There is no target angle; angle changes by `action[1] * max_angle_change_rate * dt` per step and is clamped to the configured range.
+
+The throttle action behaves the same in either mode. It requests a throttle from zero to maximum, subject to the lander's configured throttle adjustment rate.
 
 ## Observation
 
@@ -63,7 +73,7 @@ The environment uses the first horizontal map segment as the landing pad, matchi
 ## Configuration
 
 ```python
-env = RoboLanderEnv("maze2", dt=0.01, max_steps=10_000)
+env = RoboLanderEnv("maze2", dt=0.01, max_steps=10_000, angle_control="rate")
 ```
 
 `dt` is the simulated duration of each action in seconds. `max_steps` is the episode step limit. The environment also accepts optional `settings`, `lander_settings`, and `physics_settings` objects from `robo_lander.settings` for custom experiments. Calling `reset(seed=...)` resets the physics state and seeds Gymnasium's random generator; the current map and initial state are deterministic.
