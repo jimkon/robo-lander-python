@@ -77,3 +77,23 @@ env = RoboLanderEnv("maze2", dt=0.01, max_steps=10_000, angle_control="rate")
 ```
 
 `dt` is the simulated duration of each action in seconds. `max_steps` is the episode step limit. The environment also accepts optional `settings`, `lander_settings`, and `physics_settings` objects from `robo_lander.settings` for custom experiments. Calling `reset(seed=...)` resets the physics state and seeds Gymnasium's random generator; the current map and initial state are deterministic.
+
+## Reach and hold a point
+
+```python
+from robo_lander.env import RoboLanderPointEnv
+
+env = RoboLanderPointEnv(
+    "maze2", target=(30, 50), angle_control="rate",
+    position_tolerance=5.0, speed_tolerance=1.0, hold_duration=1.0,
+)
+observation, info = env.reset(seed=42)
+```
+
+Choose an unobstructed `target` in map coordinates, with x increasing rightward and y increasing downward. Both steering modes use the same actions as `RoboLanderEnv`. The point observation is a ten-value `float32` vector. Its first two values are the lander's position relative to the target. The next five are velocity x and y, angle offset, throttle, and fuel. The last three are the normalized target x and y and the fraction of the required hold completed. Positions and velocities use the map scale described above. `info` includes the target, distance and speed in map units and map units per second, consecutive qualifying steps, and `is_success`.
+
+Each step rewards the reduction in distance to the target divided by the map scale and subtracts `dt` to favor shorter flights. Success adds `100` and ends the episode after the lander stays within both tolerances for `ceil(hold_duration / dt)` consecutive steps. Leaving either tolerance resets the hold. Any terrain contact ends the episode with a `100` penalty, including a safe landing. `max_steps` still sets the time limit.
+
+## Define another task
+
+Subclass `BaseRoboLanderEnv` and implement `_make_observation_space()` and `_observation(state)` for the observation format. Override `_make_action_space()` and `_decode_action(action)` together to use different controls. The decoder returns a `FlightAction` or `TurnRateAction` for the shared engine. Implement `_evaluate_step(previous, result)` to return the reward, termination flag, and task-specific info. It receives the flight states before and after the step and any contact event. The base class creates and resets the engine, advances it once per action, and applies the episode time limit.
