@@ -1,7 +1,32 @@
 import unittest
 
-from robo_lander.env import RoboLanderPointEnv
+from robo_lander.env import DiscreteFlightActions, RoboLanderEnv, RoboLanderPointEnv
 from robo_lander.utils.geometry import V
+
+
+class DiscreteFlightActionTests(unittest.TestCase):
+    def test_discrete_actions_match_continuous_rate_actions(self):
+        for task, options in ((RoboLanderEnv, {}), (RoboLanderPointEnv, {"target": (30, 50)})):
+            with self.subTest(task=task.__name__):
+                continuous = task(angle_control="rate", **options)
+                discrete = DiscreteFlightActions(task(angle_control="rate", **options))
+                self.addCleanup(continuous.close)
+                self.addCleanup(discrete.close)
+                continuous.reset()
+                discrete.reset()
+                for levels, action in (([0, -5], [-1, -1]), ([10, 5], [1, 1]), ([5, 0], [0, 0])):
+                    self.assertTrue(discrete.action_space.contains(levels))
+                    actual = discrete.step(levels)
+                    expected = continuous.step(action)
+                    self.assertEqual(tuple(actual[0]), tuple(expected[0]))
+                    self.assertEqual(actual[1:], expected[1:])
+
+    def test_rejects_fractional_and_out_of_range_actions(self):
+        env = DiscreteFlightActions(RoboLanderEnv(angle_control="rate"))
+        self.addCleanup(env.close)
+        for action in ([0, -6], [11, 0], [3.5, 0], [0, 0, 0]):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                env.step(action)
 
 
 class PointEnvTests(unittest.TestCase):

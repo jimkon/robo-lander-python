@@ -22,6 +22,23 @@ ANGLE_CONTROL_TARGET = "target"
 ANGLE_CONTROL_RATE = "rate"
 
 
+class DiscreteFlightActions(gym.ActionWrapper):
+    """Use integer throttle levels 0–10 and turn-rate levels −5–5."""
+
+    def __init__(self, env: BaseRoboLanderEnv):
+        if env.angle_control != ANGLE_CONTROL_RATE:
+            raise ValueError("DiscreteFlightActions requires angle_control='rate'")
+        super().__init__(env)
+        self.action_space = spaces.MultiDiscrete([11, 11], start=[0, -5])
+
+    def action(self, action):
+        levels = np.asarray(action)
+        if not np.issubdtype(levels.dtype, np.integer) or not self.action_space.contains(levels):
+            raise ValueError("action must be two integers: throttle in [0, 10] and rate in [-5, 5]")
+        throttle, rate = levels
+        return np.asarray([throttle / 5 - 1, rate / 5], dtype=np.float32)
+
+
 class BaseRoboLanderEnv(gym.Env, ABC):
     """Share engine setup, fixed-step execution, and time limits across tasks."""
 

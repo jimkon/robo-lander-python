@@ -44,6 +44,20 @@ rate_env = RoboLanderEnv("maze2", angle_control="rate")
 
 The throttle action behaves the same in either mode. It requests a throttle from zero to maximum, subject to the lander's configured throttle adjustment rate.
 
+### Discrete actions
+
+Wrap either task in `DiscreteFlightActions` with `angle_control="rate"`.
+
+```python
+from robo_lander.env import DiscreteFlightActions, RoboLanderEnv
+
+env = DiscreteFlightActions(RoboLanderEnv("maze2", angle_control="rate"))
+observation, info = env.reset(seed=42)
+observation, reward, terminated, truncated, info = env.step([5, 0])
+```
+
+The action space is a `MultiDiscrete` vector `[throttle, rate]` with 121 possible pairs. Throttle `0` requests zero thrust and `10` requests full thrust. Rate `-5` and `5` request the maximum turn rate in opposite directions, and `0` holds the current angle. Intermediate levels scale linearly. The wrapper uses the underlying task's observations and rewards.
+
 ## Observation
 
 The observation is a `float32` vector of shape `(8,)`. Values are normalized using map dimensions, the angle range, and initial fuel. The entries are:
@@ -93,6 +107,47 @@ observation, info = env.reset(seed=42)
 Choose an unobstructed `target` in map coordinates, with x increasing rightward and y increasing downward. Both steering modes use the same actions as `RoboLanderEnv`. The point observation is a ten-value `float32` vector. Its first two values are the lander's position relative to the target. The next five are velocity x and y, angle offset, throttle, and fuel. The last three are the normalized target x and y and the fraction of the required hold completed. Positions and velocities use the map scale described above. `info` includes the target, distance and speed in map units and map units per second, consecutive qualifying steps, and `is_success`.
 
 Each step rewards the reduction in distance to the target divided by the map scale and subtracts `dt` to favor shorter flights. Success adds `100` and ends the episode after the lander stays within both tolerances for `ceil(hold_duration / dt)` consecutive steps. Leaving either tolerance resets the hold. Any terrain contact ends the episode with a `100` penalty, including a safe landing. `max_steps` still sets the time limit.
+
+### Run a point-reaching episode
+
+From the project root, run `uv sync`, save the example as `run_point.py`, and run `uv run python run_point.py`. The environment runs headlessly.
+
+```python
+from robo_lander.env import RoboLanderPointEnv
+
+env = RoboLanderPointEnv("maze2", target=(30, 50), angle_control="rate")
+obs, info = env.reset(seed=42)
+
+try:
+    while True:
+        state = info["state"]
+        y = state.position[1]
+        vy = state.velocity[1]
+
+        # This target is directly below the spawn, so only throttle is needed.
+        thrust = min(20, max(0, 10 + 0.6 * (y - 50) + 1.8 * vy))
+        obs, reward, terminated, truncated, info = env.step([thrust / 10 - 1, 0])
+
+        if terminated or truncated:
+            elapsed = env.steps * env.dt
+            print(f"Success = {info['is_success']} after {elapsed:.2f} simulated seconds")
+            break
+finally:
+    env.close()
+```
+
+With the default settings, this controller reaches and holds the target in 7.19 simulated seconds.
+
+To train a policy with integer actions, wrap the point-reaching environment before calling `reset`. The policy should return `[throttle_level, turn_rate_level]` with ranges `0–10` and `−5–5`.
+
+```python
+from robo_lander.env import DiscreteFlightActions, RoboLanderPointEnv
+
+env = DiscreteFlightActions(
+    RoboLanderPointEnv("maze2", target=(30, 50), angle_control="rate")
+)
+obs, info = env.reset(seed=42)
+```
 
 ## Define another task
 
