@@ -182,4 +182,6 @@ Training defaults to 1,000 episodes with one local environment and a CPU PyTorch
 
 DQN uses a single `Discrete(121)` action index. The index is `11 * throttle_level + turn_rate_level + 5`, so the policy still has access to every pair from `DiscreteFlightActions`. The `play` command loads the saved policy and reports results on new targets without exploration.
 
+The DQN task rewards each step of hovering within 5 map units of the target at a speed of 1 map unit per second or less with a `+0.2` bonus. This is added to the distance-progress reward and the `−0.1` time cost. Holding for one second sets `is_success` while the hold continues. The episode keeps running until the step limit or an out-of-bounds failure.
+
 The output directory must be new. It receives a `policy/` checkpoint and a `transitions.csv` dataset with `episode`, `step`, `state`, `action`, `reward`, `next_state`, and `is_done` columns. `episode` identifies an episode, `step` starts at zero, and the two state columns store JSON arrays of observations. `action` is the DQN index. `is_done` is `1` on the final row of each episode, including time-limit truncations, and `0` elsewhere. The logger keeps completed episodes in memory during training and writes the CSV once at shutdown. Each transition appears once, even when replay samples it repeatedly.

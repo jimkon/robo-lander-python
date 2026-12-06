@@ -76,6 +76,18 @@ class PointEnvTests(unittest.TestCase):
 
 
 class DQNPointEnvTests(unittest.TestCase):
+    def test_hover_bonus_continues_through_success_until_time_limit(self):
+        env = DQNPointEnv({"max_steps": 11})
+        self.addCleanup(env.close)
+        _, info = env.reset(seed=42)
+        env.unwrapped.engine.lander.setPosition(V(*info["target"]))
+        for step in range(1, 12):
+            _, reward, terminated, truncated, info = env.step(60)  # Half throttle, zero turn.
+            self.assertAlmostEqual(reward, 0.1)
+            self.assertFalse(terminated)
+            self.assertEqual(truncated, step == 11)
+            self.assertEqual(info["is_success"], step >= 10)
+
     def test_training_goals_vary_even_when_the_runner_reuses_its_seed(self):
         env = DQNPointEnv({"episode_seed": 42})
         self.addCleanup(env.close)

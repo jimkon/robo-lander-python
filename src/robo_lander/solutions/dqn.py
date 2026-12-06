@@ -35,6 +35,9 @@ class EmptyMapPointEnv(RoboLanderPointEnv):
     def _map_scale(self):
         return 12.0
 
+    def _goal_outcome(self, success):
+        return (0.2 if self.hold_steps else 0.0), False
+
     def _evaluate_step(self, previous, result):
         reward, terminated, info = super()._evaluate_step(previous, result)
         if max(map(abs, result.state.position)) > 40:
