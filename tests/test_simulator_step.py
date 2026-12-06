@@ -27,7 +27,7 @@ class SimulatorStepTests(unittest.TestCase):
         lander_settings = replace(LanderSettings.from_toml(), lander_width=1, lander_height=1)
         lander = Lander(50, start_y, throttle, 100, physics,
                         collision_pixels=((0, 0),), settings=lander_settings)
-        lander.setTheta(angle, lander.settings.apply_immediately)
+        lander.resetControls(angle, throttle)
         return Engine(terrain_map, lander, settings=SimulatorSettings.from_toml(),
                       collision_detector=BoxCollisionDetector())
 
@@ -42,6 +42,7 @@ class SimulatorStepTests(unittest.TestCase):
         for owner, method in (
             (lander, "setThrottle"),
             (lander, "setTheta"),
+            (lander, "step"),
             (lander.physics, "computeDisplacement"),
             (lander, "getCollisionPoints"),
             (engine.collision_detector, "detect"),
@@ -55,7 +56,7 @@ class SimulatorStepTests(unittest.TestCase):
 
         self.assertEqual(
             [call[0] for call in trace.mock_calls],
-            ["setThrottle", "setTheta", "computeDisplacement", "getCollisionPoints", "detect"],
+            ["setThrottle", "setTheta", "step", "computeDisplacement", "getCollisionPoints", "detect"],
         )
         self.assertEqual((state.throttle, state.angle), (4, -81))
         expected_acceleration_x = 4 * math.cos(math.radians(-81))
@@ -190,11 +191,33 @@ class SimulatorStepTests(unittest.TestCase):
         lander = Lander(50, 40, 0, 100, physics,
                         collision_pixels=((0, 1), (1, 2)), settings=settings)
 
-        lander.setTheta(-180, settings.apply_immediately)
+        lander.resetControls(-180, 0)
         first, second = lander.getCollisionPoints()
 
         self.assertEqual((first.getX(), first.getY()), (50, 41))
         self.assertEqual((second.getX(), second.getY()), (51, 40))
+
+    def test_lander_keeps_steering_command_between_steps(self):
+        lander = self.make_engine().lander
+        lander.setTheta(-70)
+        self.assertEqual(lander.getTheta(), -90)
+        lander.step(0.25)
+        self.assertEqual(lander.getTheta(), -78.75)
+        lander.step(0.25)
+        self.assertEqual(lander.getTheta(), -70)
+
+        lander.setThetaRate(-20)
+        self.assertEqual(lander.getTheta(), -70)
+        lander.step(0.25)
+        lander.step(0.25)
+        self.assertEqual(lander.getTheta(), -80)
+        lander.setThetaRate(0)
+        lander.step(0.25)
+        self.assertEqual(lander.getTheta(), -80)
+
+        lander.setTheta(-75)
+        lander.step(0.25)
+        self.assertEqual(lander.getTheta(), -75)
 
 
 if __name__ == '__main__':

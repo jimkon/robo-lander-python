@@ -212,10 +212,9 @@ class TkSimulator(BaseSimulator):
             return False
         lander = self.lander
         lander.setPosition(V(self.map.getStartingX(), self.map.getStartingY()))
-        lander.setTheta(self.lander_settings.upright_angle, self.lander_settings.apply_immediately)
+        lander.resetControls(self.lander_settings.upright_angle, 0)
         lander.setFuel(self.settings.reset_fuel)
         lander.setIdle()
-        lander.setThrottle(0, self.lander_settings.apply_immediately)
         self.engine.refresh_collision()
         self.paused = True
         return True

@@ -16,6 +16,14 @@ class FlightAction:
 
 
 @dataclass(frozen=True, slots=True)
+class TurnRateAction:
+    """Requested throttle and turn rate in degrees per second."""
+
+    throttle: float
+    angle_rate: float
+
+
+@dataclass(frozen=True, slots=True)
 class FlightState:
     """One snapshot of the lander's position, motion, and applied controls."""
 
@@ -61,12 +69,15 @@ class Engine:
         self.last_collision = self.collision_detector.detect(self.map, self.lander.getCollisionPoints())
         return self.last_collision
 
-    def step(self, action: FlightAction, dt: float) -> StepResult:
+    def step(self, action: FlightAction | TurnRateAction, dt: float) -> StepResult:
         """Apply an action, advance by dt seconds, and classify any contact."""
         lander = self.lander
-        lander.setThrottle(action.throttle, dt)
-        lander.setTheta(action.angle, dt)
-        lander.move(dt)
+        lander.setThrottle(action.throttle)
+        if isinstance(action, TurnRateAction):
+            lander.setThetaRate(action.angle_rate)
+        else:
+            lander.setTheta(action.angle)
+        lander.step(dt)
 
         events = ()
         collision = self.refresh_collision()

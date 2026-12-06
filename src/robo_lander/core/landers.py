@@ -13,8 +13,7 @@ class Lander:
         self.settings = settings if settings is not None else LanderSettings.from_toml()
         self.collision_pixels = tuple(collision_pixels)
         self.setPosition(V(x, y))
-        self.setTheta(self.settings.upright_angle, self.settings.apply_immediately)
-        self.setThrottle(initial_throttle, self.settings.apply_immediately)
+        self.resetControls(self.settings.upright_angle, initial_throttle)
         self.physics = physics
         self.physics.setFuel(fuel)
 
@@ -29,6 +28,17 @@ class Lander:
             rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
             collision_points.append(V(rotated_x + x, rotated_y + y))
         return collision_points
+
+    def step(self, dt):
+        """Apply the active controls and advance physics by dt seconds."""
+        self._advanceThrottle(dt)
+        if self._theta_rate is None:
+            limit = self.settings.max_angle_change_rate * dt
+            change = self._target_theta - self.theta
+            self.theta += min(limit, max(-limit, change))
+        else:
+            self.theta = self._clampTheta(self.theta + self._theta_rate * dt)
+        self.move(dt)
 
     def move(self, dt):
         position = self.getPosition()
@@ -56,45 +66,46 @@ class Lander:
     def getThrottle(self):
         return self.throttle
 
-    def setThrottle(self, throttle, dt):
-        if dt == self.settings.apply_immediately:
-            self.throttle = throttle
-        else:
-            if throttle > self.throttle:
-                throttle_change = self.settings.max_throttle_adjust_rate * dt
-                if throttle - self.throttle < throttle_change:
-                    throttle_change = throttle - self.throttle
-            else:
-                throttle_change = -self.settings.max_throttle_reduce_rate * dt
-                if throttle - self.throttle > throttle_change:
-                    throttle_change = throttle - self.throttle
-            self.throttle += throttle_change
-            if self.throttle > 0:
-                self.throttle = min(self.throttle, self.physics.getFuel())
-            else:
-                self.throttle = max(self.throttle, -self.physics.getFuel())
-            if self.throttle > 0:
-                self.throttle = min(self.throttle, self.settings.max_throttle)
-            else:
-                self.throttle = max(self.throttle, self.settings.min_throttle)
+    def setThrottle(self, throttle):
+        self._target_throttle = throttle
 
-    def setTheta(self, theta, dt):
-        maximum_angle, minimum_angle = self.settings.upright_angle + self.settings.max_abs_angle, self.settings.upright_angle - self.settings.max_abs_angle
-        if theta > maximum_angle:
-            theta = maximum_angle
-        elif theta < minimum_angle:
-            theta = minimum_angle
-        if dt == self.settings.apply_immediately:
-            self.theta = theta
+    def _advanceThrottle(self, dt):
+        change = self._target_throttle - self.throttle
+        if change > 0:
+            self.throttle += min(change, self.settings.max_throttle_adjust_rate * dt)
         else:
-            if theta > self.theta:
-                angle_change = self.settings.max_angle_change_rate * dt
-            else:
-                angle_change = -self.settings.max_angle_change_rate * dt
-            if abs(theta - self.theta) < abs(angle_change):
-                self.theta = theta
-            else:
-                self.theta += angle_change
+            self.throttle += max(change, -self.settings.max_throttle_reduce_rate * dt)
+        fuel = self.physics.getFuel()
+        if self.throttle > 0:
+            self.throttle = min(self.throttle, fuel)
+        else:
+            self.throttle = max(self.throttle, -fuel)
+        if self.throttle > 0:
+            self.throttle = min(self.throttle, self.settings.max_throttle)
+        else:
+            self.throttle = max(self.throttle, self.settings.min_throttle)
+
+    def _clampTheta(self, theta):
+        upright = self.settings.upright_angle
+        limit = self.settings.max_abs_angle
+        return min(upright + limit, max(upright - limit, theta))
+
+    def setTheta(self, theta):
+        """Store a target angle in degrees and switch to target control."""
+        self._target_theta = self._clampTheta(theta)
+        self._theta_rate = None
+
+    def setThetaRate(self, rate):
+        """Store a turn rate in degrees per second and switch to rate control."""
+        limit = self.settings.max_angle_change_rate
+        self._theta_rate = min(limit, max(-limit, rate))
+
+    def resetControls(self, theta, throttle):
+        """Set the initial angle and throttle and replace any pending commands."""
+        self.setTheta(theta)
+        self.setThrottle(throttle)
+        self.theta = self._target_theta
+        self.throttle = self._target_throttle
 
     def getTheta(self):
         return self.theta
