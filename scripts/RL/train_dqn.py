@@ -15,7 +15,7 @@ RUN_NAME = datetime.now().strftime("dqn-point-%Y%m%d-%H%M%S-%f")
 
 TRAIN_ARGS = [
     "train",
-    str(PROJECT / "tmp" / RUN_NAME),
+    str(PROJECT / "tmp/RL/train" / RUN_NAME),
     "--episodes", "1000",
     "--max-steps", "200",
     "--seed", "42",
@@ -23,7 +23,7 @@ TRAIN_ARGS = [
 
 PLAY_ARGS = [
     "play",
-    str(PROJECT / "tmp" / "dqn-point-random-42" / "policy"),
+    str(PROJECT / "tmp/RL/play" / "dqn-point-random-42" / "policy"),
     "--episodes", "10",
     "--max-steps", "200",
     "--seed", "43",
