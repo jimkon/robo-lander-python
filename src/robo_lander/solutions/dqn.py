@@ -21,26 +21,30 @@ TRANSITION_COLUMNS = ("episode", "step", "state", "action", "reward", "next_stat
 class EmptyMapPointEnv(RoboLanderPointEnv):
     """Sample a goal near the spawn on a terrain-free map with normal gravity."""
 
+    STEP_SECONDS = 0.1
+    POSITION_SCALE = 12.0
+    ARENA_LIMIT = 40.0
+
     def __init__(self, *, max_steps=200):
         super().__init__(Map(gravity=V(0, 10)), target=(0, 0), angle_control=ANGLE_CONTROL_RATE,
-                         dt=0.1, max_steps=max_steps)
+                         dt=self.STEP_SECONDS, max_steps=max_steps)
 
     def _reset_task(self):
         while True:
-            x, y = self.np_random.uniform(-12, 12, size=2)
+            x, y = self.np_random.uniform(-self.POSITION_SCALE, self.POSITION_SCALE, size=2)
             if x * x + y * y > 49:
                 self.target = (float(x), float(y))
                 return
 
     def _map_scale(self):
-        return 12.0
+        return self.POSITION_SCALE
 
     def _goal_outcome(self, success):
         return (0.2 if self.hold_steps else 0.0), False
 
     def _evaluate_step(self, previous, result):
         reward, terminated, info = super()._evaluate_step(previous, result)
-        if max(map(abs, result.state.position)) > 40:
+        if max(map(abs, result.state.position)) > self.ARENA_LIMIT:
             return reward - 100.0, True, {**info, "is_success": False, "out_of_bounds": True}
         return reward, terminated, info
 

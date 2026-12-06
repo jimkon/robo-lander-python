@@ -1,0 +1,175 @@
+"""Browse DQN training runs and replay their recorded episodes."""
+
+import csv
+import json
+from pathlib import Path
+
+from matplotlib.figure import Figure
+from shiny import App, reactive, render, req, run_app, ui
+
+from robo_lander.settings import LanderSettings, SimulatorSettings
+from robo_lander.simulation.replay import render_replay_html
+from robo_lander.solutions.dqn import EmptyMapPointEnv, TRANSITION_COLUMNS
+
+
+RUN_ROOT = Path(__file__).resolve().parents[2] / "tmp" / "RL" / "train"
+
+
+def read_episodes(dataset):
+    """Read completed episodes in collection order without retaining every observation."""
+    episodes = {}
+    total = 0.0
+    with dataset.open(newline="", encoding="utf-8") as stream:
+        rows = csv.DictReader(stream)
+        if not set(TRANSITION_COLUMNS).issubset(rows.fieldnames or ()):
+            raise ValueError("The CSV is missing required transition columns.")
+        for row in rows:
+            if row["step"] == "0":
+                total = 0.0
+            total += float(row["reward"])
+            if row["is_done"] == "1":
+                episodes[row["episode"]] = (total, int(row["step"]) + 1, json.loads(row["next_state"])[9] >= 1)
+    return episodes
+
+
+def episode_replay(dataset, episode):
+    """Reconstruct the recorded flight from the observation vectors in the CSV."""
+    settings = LanderSettings.from_toml()
+    fuel_scale = max(1.0, SimulatorSettings.from_toml().initial_fuel)
+    scale = EmptyMapPointEnv.POSITION_SCALE
+    dt = EmptyMapPointEnv.STEP_SECONDS
+    limit = EmptyMapPointEnv.ARENA_LIMIT
+
+    def flight_state(observation):
+        dx, dy, vx, vy, angle, throttle, fuel, goal_x, goal_y, _ = observation
+        return {"position": [(dx + goal_x) * scale, (dy + goal_y) * scale],
+                "velocity": [vx * scale, vy * scale],
+                "angle": settings.upright_angle + angle * max(1.0, settings.max_abs_angle),
+                "throttle": throttle * max(1.0, settings.max_throttle), "fuel": fuel * fuel_scale}
+
+    records = []
+    with dataset.open(newline="", encoding="utf-8") as stream:
+        for row in csv.DictReader(stream):
+            if row["episode"] != episode:
+                continue
+            if not records:
+                initial = json.loads(row["state"])
+                target = [initial[7] * scale, initial[8] * scale]
+                records.append({"step": 0, "time": 0, "state": flight_state(initial)})
+            observation = json.loads(row["next_state"])
+            state = flight_state(observation)
+            step = int(row["step"]) + 1
+            records.append({"step": step, "time": step * dt, "state": state})
+            if row["is_done"] == "1":
+                event = "Target held" if observation[9] >= 1 else "Episode ended"
+                if max(map(abs, state["position"])) > limit + 1e-4:
+                    event = "Out of bounds"
+                records[-1]["events"] = [event]
+                return render_replay_html(records, {"lines": [], "target": target,
+                                                    "targetRadius": 5, "arenaLimit": limit})
+    raise ValueError("This episode has no recorded ending.")
+
+
+app_ui = ui.page_fluid(
+    ui.h2("DQN training dashboard"),
+    ui.layout_columns(ui.input_select("run", "Training run", {}),
+                      ui.input_action_button("refresh", "Refresh runs"), col_widths=(8, 4)),
+    ui.output_text("status"),
+    ui.navset_tab(
+        ui.nav_panel("Overview", ui.output_plot("rewards", height="340px"),
+                     ui.output_plot("lengths", height="240px")),
+        ui.nav_panel("Episode replay", ui.output_ui("episode_selector"), ui.output_ui("replay")),
+    ),
+    title="DQN training dashboard",
+)
+
+
+def server(input, output, session):
+    @reactive.calc
+    def runs():
+        input.refresh()
+        return {path.parent.name: path for path in sorted(RUN_ROOT.glob("*/transitions.csv"), reverse=True)}
+
+    @reactive.effect
+    def update_runs():
+        available = runs()
+        with reactive.isolate():
+            selected = input.run()
+        ui.update_select("run", choices=list(available), selected=selected if selected in available else next(iter(available), ""))
+
+    @reactive.calc
+    def dataset():
+        return runs().get(input.run())
+
+    @reactive.calc
+    def summary():
+        try:
+            return (read_episodes(dataset()), "") if dataset() else ({}, "")
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+            return {}, f"Could not read this dataset: {error}"
+
+    @render.text
+    def status():
+        episodes, error = summary()
+        if error:
+            return error
+        if not runs():
+            return "No runs with a transitions.csv file found in tmp/RL/train."
+        if not episodes:
+            return "No completed episodes in this run."
+        successes = sum(success for _, _, success in episodes.values())
+        return f"{len(episodes):,} completed episodes · {successes:,} held the target at the end"
+
+    def plot_history(column, label, *, mark_success=False):
+        episodes, _ = summary()
+        req(episodes)
+        values = list(episodes.values())
+        figure = Figure(layout="tight")
+        axes = figure.subplots()
+        numbers = range(1, len(values) + 1)
+        axes.plot(numbers, [row[column] for row in values], color="#246ba0", linewidth=1)
+        if mark_success:
+            successes = [(number, row[0]) for number, row in zip(numbers, values) if row[2]]
+            if successes:
+                axes.scatter(*zip(*successes), color="#138253", label="Target held", zorder=3)
+                axes.legend()
+        axes.set(xlabel="Episode", ylabel=label)
+        axes.grid(alpha=0.2)
+        return figure
+
+    @render.plot
+    def rewards():
+        return plot_history(0, "Total reward", mark_success=True)
+
+    @render.plot
+    def lengths():
+        return plot_history(1, "Steps per episode")
+
+    @render.ui
+    def episode_selector():
+        episodes, _ = summary()
+        if episodes:
+            return ui.input_select("episode", "Episode", {
+                key: f"{index} · reward {reward:.2f}" + (" · target held" if success else "")
+                for index, (key, (reward, _, success)) in enumerate(episodes.items(), start=1)
+            })
+
+    @render.ui
+    def replay():
+        episodes, _ = summary()
+        req(episodes)
+        selected = input.episode()
+        req(selected in episodes)
+        try:
+            html = episode_replay(dataset(), selected)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+            return ui.p(f"Could not build this replay: {error}")
+        return ui.tags.iframe(srcdoc=html, sandbox="allow-scripts", title="Episode replay",
+                              style="width: 100%; height: 750px; border: 0")
+
+
+app = App(app_ui, server)
+
+
+if __name__ == "__main__":
+    run_app(app, launch_browser=True)

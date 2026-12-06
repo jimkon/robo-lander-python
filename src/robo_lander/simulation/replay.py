@@ -30,6 +30,15 @@ def build_replay_html(timeline_path, map_path=None, output_path=None):
     else:
         map_path = MAPS_DIR / f"{timeline_path.name.split('_')[0]}.json"
     map_data = json.loads(map_path.read_text(encoding="utf-8"))
+    output_path = (Path(output_path) if output_path else
+                   timeline_path.resolve().parents[1] / "replays" / f"{timeline_path.stem}_replay.html")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(render_replay_html(records, map_data), encoding="utf-8")
+    return output_path
+
+
+def render_replay_html(records, map_data):
+    """Render replay records directly for embedding or saving to a file."""
     settings = LanderSettings.from_toml()
     sprite = base64.b64encode((PROJECT_RES / "lander.png").read_bytes()).decode("ascii")
     payload = {"timeline": records, "map": map_data,
@@ -41,11 +50,6 @@ def build_replay_html(timeline_path, map_path=None, output_path=None):
     template_path = PROJECT_RES / "replay.html"
     html = template_path.read_text(encoding="utf-8")
     marker = '<script id="embeddedReplay" type="application/json">null</script>'
-    html = html.replace(marker, '<script id="embeddedReplay" type="application/json">' +
+    return html.replace(marker, '<script id="embeddedReplay" type="application/json">' +
                         json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c") +
                         "</script>")
-    output_path = (Path(output_path) if output_path else
-                   timeline_path.resolve().parents[1] / "replays" / f"{timeline_path.stem}_replay.html")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(html, encoding="utf-8")
-    return output_path

@@ -155,6 +155,10 @@ Subclass `BaseRoboLanderEnv` and implement `_make_observation_space()` and `_obs
 
 ## Train and play an RLlib DQN policy
 
+### Training dashboard
+
+Run `uv run --group rl --group dashboard python scripts/RL/training_dashboard.py` from the project root. Choose a run from `tmp/RL/train`. The Overview tab plots total reward and length by episode. The reward plot marks episodes that finished with a completed hold, inferred from the final observation. The Episode replay tab reconstructs the recorded trajectory and target from `transitions.csv` and displays the existing replay player in the browser. Replay HTML is generated in memory.
+
 Run the default experiment from the project root with `uv run --group rl python scripts/RL/train_dqn.py`. The launcher saves the policy and dataset to a fresh `tmp/dqn-point-*` directory.
 
 To debug from PyCharm, select `train` or `play` in `COMMAND` at the top of `scripts/RL/train_dqn.py`, edit `TRAIN_ARGS` or `PLAY_ARGS`, and debug the file with no script parameters. For `play`, set the path in `PLAY_ARGS` to your saved `policy/` directory. Use the project interpreter with the `rl` dependencies installed.
