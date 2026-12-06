@@ -155,11 +155,28 @@ Subclass `BaseRoboLanderEnv` and implement `_make_observation_space()` and `_obs
 
 ## Train and play an RLlib DQN policy
 
+Run the default experiment from the project root with `uv run --group rl python scripts/RL/train_dqn.py`. The launcher saves the policy and dataset to a fresh `tmp/dqn-point-*` directory.
+
+To debug from PyCharm, select `train` or `play` in `COMMAND` at the top of `scripts/RL/train_dqn.py`, edit `TRAIN_ARGS` or `PLAY_ARGS`, and debug the file with no script parameters. For `play`, set the path in `PLAY_ARGS` to your saved `policy/` directory. Use the project interpreter with the `rl` dependencies installed.
+
 ```shell
 uv sync --group rl
-uv run --group rl python -m robo_lander.solutions.dqn train tmp/dqn-point
-uv run --group rl python -m robo_lander.solutions.dqn play tmp/dqn-point/policy --episodes 10 --seed 43
+uv run --group rl python scripts/RL/train_dqn.py train tmp/dqn-point
+uv run --group rl python scripts/RL/train_dqn.py play tmp/dqn-point/policy --episodes 10 --seed 43
 ```
+
+The launcher forwards explicit arguments to [`robo_lander.solutions.dqn.main()`](src/robo_lander/solutions/dqn.py), the same entry point used by `python -m robo_lander.solutions.dqn`. `uv run --group rl` runs the command with the project's RL dependencies, including Ray RLlib and PyTorch. Use `--help`, `train --help`, or `play --help` after the script name to see the available arguments.
+
+| Argument | `train` | `play` |
+| --- | --- | --- |
+| What it runs | Collects experience, trains the policy, and saves the dataset and checkpoint | Loads the checkpoint into `DQNPlayer` and evaluates greedy actions on newly sampled targets |
+| Required path | `output`, a new directory for the training outputs | `checkpoint`, the saved `policy/` directory |
+| `--episodes` | Completed training episodes (default `1000`) | Evaluation episodes (default `1`) |
+| `--max-steps` | Maximum actions per episode (default `200`) | Maximum actions per episode (default `200`) |
+| `--seed` | Training seed (default `42`) | Seed for the evaluation target sequence (default `43`) |
+| `-h`, `--help` | Prints training arguments | Prints evaluation arguments |
+
+For example, `play tmp/dqn-point/policy --episodes 10 --seed 43` evaluates the policy saved under `tmp/dqn-point/policy` for ten episodes with the same reproducible target sequence each time. It prints each episode's result and the total number of targets reached and held.
 
 Training defaults to 1,000 episodes with one local environment and a CPU PyTorch learner. Each episode starts at the origin on a terrain-free map under normal gravity. The target is sampled from a square extending 12 map units on each axis, excluding points within 7 units of spawn. The time step is 0.1 seconds, with a 200-step limit. Flying outside `[-40, 40]` on either axis ends the episode with a penalty. Use `--episodes`, `--max-steps`, and `--seed` to change the training budget or random seed. RLlib collects episodes online and trains from minibatches sampled from replay after a short warmup.
 
