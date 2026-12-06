@@ -27,3 +27,7 @@ module-name = 'robo_lander'
 dev = [
     "tqdm>=4.70.1",
 ]
+rl = [
+    "ray[rllib]>=2.60,<3",
+    "torch>=2.7,<3",
+]

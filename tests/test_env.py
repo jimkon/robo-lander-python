@@ -1,6 +1,7 @@
 import unittest
 
 from robo_lander.env import DiscreteFlightActions, RoboLanderEnv, RoboLanderPointEnv
+from robo_lander.solutions.dqn import DQNPointEnv
 from robo_lander.utils.geometry import V
 
 
@@ -72,3 +73,30 @@ class PointEnvTests(unittest.TestCase):
         self.assertFalse(terminated)
         self.assertTrue(truncated)
         self.assertFalse(info["is_success"])
+
+
+class DQNPointEnvTests(unittest.TestCase):
+    def test_training_goals_vary_even_when_the_runner_reuses_its_seed(self):
+        env = DQNPointEnv({"episode_seed": 42})
+        self.addCleanup(env.close)
+        first = env.reset(seed=42)[1]["target"]
+        second = env.reset(seed=42)[1]["target"]
+        self.assertNotEqual(first, second)
+
+    def test_seeded_goals_vary_between_episodes(self):
+        env = DQNPointEnv()
+        self.addCleanup(env.close)
+        first = env.reset(seed=42)[1]["target"]
+        second = env.reset()[1]["target"]
+        self.assertNotEqual(first, second)
+        self.assertEqual(env.reset(seed=42)[1]["target"], first)
+        self.assertEqual(env.reset()[1]["target"], second)
+        self.assertEqual(env.unwrapped.map.getLines(), [])
+
+    def test_action_indices_cover_all_discrete_flight_controls(self):
+        env = DQNPointEnv()
+        self.addCleanup(env.close)
+        self.assertEqual(
+            [env.action(index) for index in range(env.action_space.n)],
+            [(throttle, rate) for throttle in range(11) for rate in range(-5, 6)],
+        )

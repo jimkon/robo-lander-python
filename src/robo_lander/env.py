@@ -121,9 +121,13 @@ class BaseRoboLanderEnv(gym.Env, ABC):
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self.steps = 0
+        self._reset_task()
         self._make_engine()
         state = self.engine.snapshot()
         return self._observation(state), {"state": state}
+
+    def _reset_task(self):
+        """Initialize episode-specific task state after seeding the RNG."""
 
     def step(self, action):
         command = self._decode_action(action)

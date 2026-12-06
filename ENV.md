@@ -152,3 +152,17 @@ obs, info = env.reset(seed=42)
 ## Define another task
 
 Subclass `BaseRoboLanderEnv` and implement `_make_observation_space()` and `_observation(state)` for the observation format. Override `_make_action_space()` and `_decode_action(action)` together to use different controls. The decoder returns a `FlightAction` or `TurnRateAction` for the shared engine. Implement `_evaluate_step(previous, result)` to return the reward, termination flag, and task-specific info. It receives the flight states before and after the step and any contact event. The base class creates and resets the engine, advances it once per action, and applies the episode time limit.
+
+## Train and play an RLlib DQN policy
+
+```shell
+uv sync --group rl
+uv run --group rl python -m robo_lander.solutions.dqn train tmp/dqn-point
+uv run --group rl python -m robo_lander.solutions.dqn play tmp/dqn-point/policy --episodes 10 --seed 43
+```
+
+Training defaults to 1,000 episodes with one local environment and a CPU PyTorch learner. Each episode starts at the origin on a terrain-free map under normal gravity. The target is sampled from a square extending 12 map units on each axis, excluding points within 7 units of spawn. The time step is 0.1 seconds, with a 200-step limit. Flying outside `[-40, 40]` on either axis ends the episode with a penalty. Use `--episodes`, `--max-steps`, and `--seed` to change the training budget or random seed. RLlib collects episodes online and trains from minibatches sampled from replay after a short warmup.
+
+DQN uses a single `Discrete(121)` action index. The index is `11 * throttle_level + turn_rate_level + 5`, so the policy still has access to every pair from `DiscreteFlightActions`. The `play` command loads the saved policy and reports results on new targets without exploration.
+
+The output directory must be new. It receives a `policy/` checkpoint and a `transitions.csv` dataset with `episode`, `step`, `state`, `action`, `reward`, `next_state`, and `is_done` columns. `episode` identifies an episode, `step` starts at zero, and the two state columns store JSON arrays of observations. `action` is the DQN index. `is_done` is `1` on the final row of each episode, including time-limit truncations, and `0` elsewhere. The dataset records transitions collected during training once each, even when replay samples them repeatedly.
