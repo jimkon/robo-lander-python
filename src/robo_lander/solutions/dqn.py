@@ -114,6 +114,8 @@ def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
     import torch
     from ray.rllib.algorithms.dqn import DQNConfig
 
+    print(f"GPU available: {torch.cuda.is_available()}")
+
     if episodes < 1 or max_steps < 1:
         raise ValueError("episodes and max_steps must be positive")
     output.mkdir(parents=True, exist_ok=False)

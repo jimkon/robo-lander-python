@@ -3,6 +3,7 @@
 import sys
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
 from robo_lander.solutions.dqn import main
 
@@ -30,4 +31,6 @@ PLAY_ARGS = [
 
 
 if __name__ == "__main__":
+    started = perf_counter()
     main(sys.argv[1:] or {"train": TRAIN_ARGS, "play": PLAY_ARGS}[COMMAND])
+    print(f"Elapsed time: {perf_counter() - started:.2f} seconds")
