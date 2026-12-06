@@ -86,14 +86,27 @@ class DQNPlayer:
             return int(result[Columns.ACTION_DIST_INPUTS].argmax(dim=-1).item())
 
 
-def _record_episode(*, episode, env_runner, **kwargs):
-    """Write each online transition once when the local runner finishes its episode."""
-    observations = episode.get_observations()
-    with Path(env_runner.config.env_config["dataset"]).open("a", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
-        for step, (action, reward) in enumerate(zip(episode.get_actions(), episode.get_rewards(), strict=True)):
-            writer.writerow((episode.id_, step, json.dumps(observations[step].tolist()), int(action),
-                             float(reward), json.dumps(observations[step + 1].tolist()), int(step + 1 == len(episode))))
+class ExperienceLogger:
+    """Buffer completed training episodes and write one transition CSV."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._rows = []
+
+    def record_episode(self, episode):
+        observations = [json.dumps(obs.tolist()) for obs in episode.get_observations()]
+        actions_and_rewards = zip(episode.get_actions(), episode.get_rewards(), strict=True)
+        final_step = len(episode) - 1
+        for step, (action, reward) in enumerate(actions_and_rewards):
+            self._rows.append((episode.id_, step, observations[step], int(action), float(reward),
+                               observations[step + 1], int(step == final_step)))
+
+    def flush(self):
+        with self.path.open("x", newline="", encoding="utf-8") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(TRANSITION_COLUMNS)
+            writer.writerows(self._rows)
+        self._rows.clear()
 
 
 def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
@@ -104,16 +117,17 @@ def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
     if episodes < 1 or max_steps < 1:
         raise ValueError("episodes and max_steps must be positive")
     output.mkdir(parents=True, exist_ok=False)
-    dataset = (output / "transitions.csv").resolve()
-    with dataset.open("x", newline="", encoding="utf-8") as stream:
-        csv.writer(stream).writerow(TRANSITION_COLUMNS)
+    logger = ExperienceLogger(output / "transitions.csv")
+
+    def record_episode(*, episode, **kwargs):
+        # Keep the logger shared with the local runner when RLlib copies its config.
+        logger.record_episode(episode)
 
     torch.set_num_threads(1)
     batch_size = 128
     config = (
         DQNConfig()
-        .environment(DQNPointEnv, env_config={"max_steps": max_steps, "dataset": str(dataset),
-                                              "episode_seed": seed},
+        .environment(DQNPointEnv, env_config={"max_steps": max_steps, "episode_seed": seed},
                      disable_env_checking=True)
         .framework("torch")
         .env_runners(num_env_runners=0, num_envs_per_env_runner=1,
@@ -124,7 +138,7 @@ def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
                   epsilon=[(0, 1.0), (max(1, episodes * max_steps // 2), 0.05)])
         .reporting(min_time_s_per_iteration=0, min_sample_timesteps_per_iteration=1,
                    min_train_timesteps_per_iteration=0)
-        .callbacks(on_episode_end=_record_episode)
+        .callbacks(on_episode_end=record_episode)
         .debugging(seed=seed, log_level="ERROR")
     )
     algorithm = config.build_algo()
@@ -137,7 +151,10 @@ def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
         algorithm.get_module().save_to_path(checkpoint)
         return checkpoint
     finally:
-        algorithm.stop()
+        try:
+            logger.flush()
+        finally:
+            algorithm.stop()
 
 
 def main(argv=None):
