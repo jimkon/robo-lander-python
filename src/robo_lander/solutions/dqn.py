@@ -130,6 +130,14 @@ def train(output: Path, *, episodes=1000, max_steps=200, seed=42):
         .environment(DQNPointEnv, env_config={"max_steps": max_steps, "episode_seed": seed},
                      disable_env_checking=True)
         .framework("torch")
+        .rl_module(
+            model_config={
+                "fcnet_hiddens": [256, 256],
+                "fcnet_activation": "tanh",
+                "head_fcnet_hiddens": [],
+                "head_fcnet_activation": "relu",
+            }
+        )
         .env_runners(num_env_runners=0, num_envs_per_env_runner=1,
                      rollout_fragment_length=1, batch_mode="complete_episodes")
         .learners(num_learners=0, num_gpus_per_learner=0)
