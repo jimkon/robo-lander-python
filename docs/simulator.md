@@ -52,7 +52,7 @@ A map supplies the spawn, gravity, and an ordered collection of terrain polyline
 
 Each collision check uses the following geometry.
 
-1. The desktop and headless runners read the collision sprite into active pixel coordinates and supply them to the lander. Opaque black is the default background. `Lander.compute_world_collision_points()` centers the supplied points on the craft, rotates them by the difference between `theta` and the configured `upright_angle`, and translates them to the current lander position.
+1. The desktop and headless runners read the collision sprite into active pixel coordinates and supply them to the lander. Opaque black is the default background. The lander stores these coordinates relative to the sprite center in a `PointSet2D`. `Lander.compute_world_collision_points()` rotates the stored points by the difference between `theta` and the configured `upright_angle` and translates them to the current lander position.
 2. For every segment in a terrain polyline, `BoxCollisionDetector.detect()` projects each craft point onto the segment's supporting line. If the projection falls outside the segment according to the vector helper's endpoint and angle tests, it uses the nearer endpoint. The result includes the nearest craft point, its corresponding terrain point, and their distance for each measured segment.
 3. The detector visits polylines in file order and tracks the shortest distance and its segment among those visited. It returns as soon as a polyline has any segment distance strictly below one pixel. Later polylines are skipped for that check, so ordering can matter where terrain pieces meet.
 

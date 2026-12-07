@@ -1,7 +1,7 @@
 ﻿from collections.abc import Iterable
 
 from robo_lander.settings import LanderSettings
-from robo_lander.utils.geometry import V, rotate_and_translate_points_np_optimized
+from robo_lander.utils.geometry import PointSet2D, V
 
 
 class Lander:
@@ -10,7 +10,8 @@ class Lander:
                  settings: LanderSettings | None = None):
         """Create a lander with collision pixels measured from the sprite's top left."""
         self.settings = settings if settings is not None else LanderSettings.from_toml()
-        self.collision_pixels = tuple(collision_pixels)
+        sprite_center = ((self.settings.lander_width - 1) / 2, (self.settings.lander_height - 1) / 2)
+        self._collision_point_set = PointSet2D(collision_pixels, source_origin=sprite_center)
         self.setPosition(V(x, y))
         self.resetControls(self.settings.upright_angle, initial_throttle)
         self.physics = physics
@@ -18,10 +19,7 @@ class Lander:
 
     def compute_world_collision_points(self) -> list[V]:
         """Calculate collision coordinates from the lander's current position and angle."""
-        sprite_center = ((self.getWidth() - 1) / 2, (self.getHeight() - 1) / 2)
-        return rotate_and_translate_points_np_optimized(
-            self.collision_pixels,
-            source_origin=sprite_center,
+        return self._collision_point_set.to_world(
             target_origin=self.pos,
             angle_degrees=self.theta - self.settings.upright_angle,
         )

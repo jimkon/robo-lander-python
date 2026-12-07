@@ -187,17 +187,16 @@ class SimulatorStepTests(unittest.TestCase):
         self.assertIs(engine.last_collision, collision)
 
     def test_collision_pixels_rotate_about_the_center_of_the_craft(self):
-        settings = replace(LanderSettings.from_toml(), lander_width=3, lander_height=3)
+        settings = replace(LanderSettings.from_toml(), lander_width=4, lander_height=2)
         physics = LanderPhysics(1, V(0, 0), V(0, 10))
         lander = Lander(50, 40, 0, 100, physics,
-                        collision_pixels=((0, 1), (1, 2)), settings=settings)
-        # collision_pixels = ((0, 1), (1, 2)), settings = settings)
+                        collision_pixels=((0, 0), (3, 1)), settings=settings)
 
         lander.resetControls(-180, 0)
         first, second = lander.compute_world_collision_points()
 
-        self.assertEqual((first.getX(), first.getY()), (50, 41))
-        self.assertEqual((second.getX(), second.getY()), (51, 40))
+        self.assertEqual((first.getX(), first.getY()), (49.5, 41.5))
+        self.assertEqual((second.getX(), second.getY()), (50.5, 38.5))
 
     def test_lander_keeps_steering_command_between_steps(self):
         lander = self.make_engine().lander

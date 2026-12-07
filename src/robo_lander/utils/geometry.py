@@ -151,7 +151,7 @@ def rotate_and_translate_points(
     target_origin: V,
     angle_degrees: float,
 ) -> list[V]:
-    """Rotate points about the source origin, then move that origin to the target."""
+    """LEGACY: Rotate points about the source origin, then move that origin to the target."""
     source_x, source_y = source_origin
     target_x, target_y = target_origin.getX(), target_origin.getY()
     angle = math.radians(angle_degrees)
@@ -164,6 +164,33 @@ def rotate_and_translate_points(
         transformed_points.append(V(rotated_x + target_x, rotated_y + target_y))
     return transformed_points
 
+
+class PointSet2D:
+    """A collection of 2D points stored relative to a fixed local origin."""
+
+    def __init__(
+        self,
+        points: Iterable[tuple[float, float]],
+        *,
+        source_origin: tuple[float, float],
+    ):
+        coordinates = np.asarray(tuple(points), dtype=float)
+        if coordinates.shape == (0,):
+            coordinates = coordinates.reshape(0, 2)
+        if coordinates.ndim != 2 or coordinates.shape[1] != 2:
+            raise ValueError("Each point must contain an x and a y coordinate")
+        self._local_points = coordinates - source_origin
+
+    def to_world(self, *, target_origin: V, angle_degrees: float) -> list[V]:
+        """Rotate the local points and place their origin at the target position."""
+        angle = math.radians(angle_degrees)
+        sin_angle, cos_angle = math.sin(angle), math.cos(angle)
+        rotation_matrix = np.array([[cos_angle, -sin_angle], [sin_angle, cos_angle]])
+        rotated_points = self._local_points @ rotation_matrix.T
+        world_points = rotated_points + (target_origin.getX(), target_origin.getY())
+        return [V(point[0], point[1]) for point in world_points]
+
+
 def rotate_and_translate_points_np_optimized(
     points: Iterable[tuple[float, float]],
     *,
@@ -171,20 +198,11 @@ def rotate_and_translate_points_np_optimized(
     target_origin: V,
     angle_degrees: float,
 ) -> list[V]:
-    """Rotate points about the source origin, then move that origin to the target."""
-    points_np = np.array(points)
-    source_origin_np = np.array(source_origin)
-    relative_points = points_np - source_origin_np
-    angle = math.radians(angle_degrees)
-    sin_angle, cos_angle = math.sin(angle), math.cos(angle)
-    rotation_matrix = np.array([[cos_angle, -sin_angle], [sin_angle, cos_angle]])
-    rotated_points = np.matmul(relative_points, rotation_matrix.T)
-    target_point = np.array([target_origin.getX(), target_origin.getY()])
-    rotated_and_translated_points = rotated_points + target_point
-    transformed_points_np = [V(point[0], point[1]) for point in rotated_and_translated_points]
-    return transformed_points_np
-
-
+    """Apply a one-off transform using a NumPy point set."""
+    return PointSet2D(points, source_origin=source_origin).to_world(
+        target_origin=target_origin,
+        angle_degrees=angle_degrees,
+    )
 
 class Line:
     def __init__(self, *points):
@@ -230,4 +248,3 @@ class Line:
 
     def getHeight(self):
         return self.maxy - self.miny
-
