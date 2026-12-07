@@ -191,6 +191,7 @@ class SimulatorStepTests(unittest.TestCase):
         physics = LanderPhysics(1, V(0, 0), V(0, 10))
         lander = Lander(50, 40, 0, 100, physics,
                         collision_pixels=((0, 1), (1, 2)), settings=settings)
+        # collision_pixels = ((0, 1), (1, 2)), settings = settings)
 
         lander.resetControls(-180, 0)
         first, second = lander.compute_world_collision_points()

@@ -1,6 +1,7 @@
 ﻿import math
 from collections.abc import Iterable
 
+import numpy as np
 
 JAVA_INT_MIN = -(2 ** 31)
 JAVA_INT_MAX = 2 ** 31 - 1
@@ -162,6 +163,27 @@ def rotate_and_translate_points(
         rotated_y = relative_x * sin_angle + relative_y * cos_angle
         transformed_points.append(V(rotated_x + target_x, rotated_y + target_y))
     return transformed_points
+
+def rotate_and_translate_points_np_optimized(
+    points: Iterable[tuple[float, float]],
+    *,
+    source_origin: tuple[float, float],
+    target_origin: V,
+    angle_degrees: float,
+) -> list[V]:
+    """Rotate points about the source origin, then move that origin to the target."""
+    points_np = np.array(points)
+    source_origin_np = np.array(source_origin)
+    relative_points = points_np - source_origin_np
+    angle = math.radians(angle_degrees)
+    sin_angle, cos_angle = math.sin(angle), math.cos(angle)
+    rotation_matrix = np.array([[cos_angle, -sin_angle], [sin_angle, cos_angle]])
+    rotated_points = np.matmul(relative_points, rotation_matrix.T)
+    target_point = np.array([target_origin.getX(), target_origin.getY()])
+    rotated_and_translated_points = rotated_points + target_point
+    transformed_points_np = [V(point[0], point[1]) for point in rotated_and_translated_points]
+    return transformed_points_np
+
 
 
 class Line:

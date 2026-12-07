@@ -1,7 +1,7 @@
 ﻿from collections.abc import Iterable
 
 from robo_lander.settings import LanderSettings
-from robo_lander.utils.geometry import V, rotate_and_translate_points
+from robo_lander.utils.geometry import V, rotate_and_translate_points_np_optimized
 
 
 class Lander:
@@ -19,7 +19,7 @@ class Lander:
     def compute_world_collision_points(self) -> list[V]:
         """Calculate collision coordinates from the lander's current position and angle."""
         sprite_center = ((self.getWidth() - 1) / 2, (self.getHeight() - 1) / 2)
-        return rotate_and_translate_points(
+        return rotate_and_translate_points_np_optimized(
             self.collision_pixels,
             source_origin=sprite_center,
             target_origin=self.pos,
