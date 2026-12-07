@@ -33,7 +33,7 @@ def read_episodes(dataset):
     return episodes
 
 
-def episode_replay(dataset, episode):
+def read_episode(dataset, episode):
     """Reconstruct the recorded flight from the observation vectors in the CSV."""
     settings = LanderSettings.from_toml()
     fuel_scale = max(1.0, SimulatorSettings.from_toml().initial_fuel)
@@ -60,32 +60,63 @@ def episode_replay(dataset, episode):
             observation = json.loads(row["next_state"])
             state = flight_state(observation)
             step = int(row["step"]) + 1
-            records.append({"step": step, "time": step * dt, "state": state})
+            records.append({"step": step, "time": step * dt, "state": state, "reward": float(row["reward"])})
             if row["is_done"] == "1":
                 event = "Target held" if observation[9] >= 1 else "Episode ended"
                 if max(map(abs, state["position"])) > limit + 1e-4:
                     event = "Out of bounds"
                 records[-1]["events"] = [event]
-                return render_replay_html(records, {"lines": [], "target": target,
-                                                    "targetRadius": 5, "arenaLimit": limit})
+                return records, {"lines": [], "target": target, "targetRadius": 5, "arenaLimit": limit}
     raise ValueError("This episode has no recorded ending.")
 
 
+def plot_episode(records, template):
+    steps = [record["step"] for record in records]
+    figure = go.Figure()
+    for field, label, axis, colors in (
+        ("position", "Position", "y", ("#56b4e9", "#0072b2")),
+        ("velocity", "Velocity", "y2", ("#e69f00", "#d55e00")),
+    ):
+        for component, coordinate in enumerate("XY"):
+            figure.add_scatter(x=steps, y=[record["state"][field][component] for record in records],
+                               name=f"{label} {coordinate}", mode="lines", yaxis=axis,
+                               line=dict(color=colors[component], dash="solid" if component == 0 else "dash"),
+                               hovertemplate="%{y:.2f}")
+    figure.add_scatter(x=steps, y=[record.get("reward") for record in records], name="Reward",
+                       mode="lines", yaxis="y3", line=dict(color="#cc79a7"), hovertemplate="%{y:.2f}")
+    figure.update_layout(
+        template=template, hovermode="x unified",
+        xaxis=dict(title="Step", domain=[0, 0.87]),
+        yaxis=dict(title="Position (map units)"),
+        yaxis2=dict(title="Velocity (map units/s)", overlaying="y", side="right", showgrid=False),
+        yaxis3=dict(title="Reward", overlaying="y", side="right", anchor="free", position=1, showgrid=False),
+        legend=dict(orientation="h", y=1.02, yanchor="bottom"),
+        margin=dict(l=65, r=65, t=60, b=55),
+    )
+    return figure
+
+
 app_ui = ui.page_fluid(
-    ui.h2("DQN training dashboard"),
+    ui.div(ui.h2("DQN training dashboard"), ui.input_dark_mode(id="theme_mode", mode="dark"),
+           class_="d-flex justify-content-between align-items-center"),
     ui.layout_columns(ui.input_select("run", "Training run", {}),
                       ui.input_action_button("refresh", "Refresh runs"), col_widths=(8, 4)),
     ui.output_text("status"),
     ui.navset_tab(
         ui.nav_panel("Overview", output_widget("rewards", height="340px"),
                      output_widget("lengths", height="240px")),
-        ui.nav_panel("Episode replay", ui.output_ui("episode_selector"), ui.output_ui("replay")),
+        ui.nav_panel("Episode replay", ui.output_ui("episode_selector"), ui.output_ui("replay"),
+                     output_widget("episode_chart", height="380px")),
     ),
     title="DQN training dashboard",
 )
 
 
 def server(input, output, session):
+    @reactive.calc
+    def plot_template():
+        return "plotly_white" if input.theme_mode() == "light" else "plotly_dark"
+
     @reactive.calc
     def runs():
         input.refresh()
@@ -134,7 +165,7 @@ def server(input, output, session):
             if successes:
                 x, y = zip(*successes)
                 figure.add_scatter(x=x, y=y, mode="markers", marker=dict(color="#138253"), name="Target held")
-        figure.update_layout(template="plotly_white", xaxis_title="Episode", yaxis_title=label,
+        figure.update_layout(template=plot_template(), xaxis_title="Episode", yaxis_title=label,
                              margin=dict(l=60, r=20, t=20, b=50))
         return figure
 
@@ -155,18 +186,32 @@ def server(input, output, session):
                 for index, (key, (reward, _, success)) in enumerate(episodes.items(), start=1)
             })
 
-    @render.ui
-    def replay():
+    @reactive.calc
+    def selected_episode():
         episodes, _ = summary()
         req(episodes)
         selected = input.episode()
         req(selected in episodes)
         try:
-            html = episode_replay(dataset(), selected)
+            return read_episode(dataset(), selected), None
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
-            return ui.p(f"Could not build this replay: {error}")
+            return None, error
+
+    @render.ui
+    def replay():
+        episode, error = selected_episode()
+        if error is not None:
+            return ui.p(f"Could not read this episode: {error}")
+        html = render_replay_html(*episode)
         return ui.tags.iframe(srcdoc=html, sandbox="allow-scripts", title="Episode replay",
                               style="width: 100%; height: 750px; border: 0")
+
+    @render_plotly
+    def episode_chart():
+        episode, _ = selected_episode()
+        req(episode)
+        records, _ = episode
+        return plot_episode(records, plot_template())
 
 
 app = App(app_ui, server)
