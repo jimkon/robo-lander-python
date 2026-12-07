@@ -1,8 +1,7 @@
-﻿import math
-from collections.abc import Iterable
+﻿from collections.abc import Iterable
 
-from robo_lander.utils.geometry import V
 from robo_lander.settings import LanderSettings
+from robo_lander.utils.geometry import PointSet2D, V
 
 
 class Lander:
@@ -11,23 +10,19 @@ class Lander:
                  settings: LanderSettings | None = None):
         """Create a lander with collision pixels measured from the sprite's top left."""
         self.settings = settings if settings is not None else LanderSettings.from_toml()
-        self.collision_pixels = tuple(collision_pixels)
+        sprite_center = ((self.settings.lander_width - 1) / 2, (self.settings.lander_height - 1) / 2)
+        self._collision_point_set = PointSet2D(collision_pixels, source_origin=sprite_center)
         self.setPosition(V(x, y))
         self.resetControls(self.settings.upright_angle, initial_throttle)
         self.physics = physics
         self.physics.setFuel(fuel)
 
-    def getCollisionPoints(self):
-        collision_points = []
-        x, y = self.pos.getX(), self.pos.getY()
-        width, height = self.getWidth(), self.getHeight()
-        angle = math.radians(self.theta - self.settings.upright_angle)
-        sin, cos = math.sin(angle), math.cos(angle)
-        for pixel_x, pixel_y in self.collision_pixels:
-            centered_x, centered_y = pixel_x - (width - 1) / 2, pixel_y - (height - 1) / 2
-            rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
-            collision_points.append(V(rotated_x + x, rotated_y + y))
-        return collision_points
+    def compute_world_collision_points(self) -> list[V]:
+        """Calculate collision coordinates from the lander's current position and angle."""
+        return self._collision_point_set.to_world(
+            target_origin=self.pos,
+            angle_degrees=self.theta - self.settings.upright_angle,
+        )
 
     def step(self, dt):
         """Apply the active controls and advance physics by dt seconds."""
