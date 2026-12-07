@@ -66,7 +66,8 @@ class Engine:
 
     def refresh_collision(self) -> CollisionResult:
         """Check the current pose without advancing physics."""
-        self.last_collision = self.collision_detector.detect(self.map, self.lander.getCollisionPoints())
+        collision_points = self.lander.compute_world_collision_points()
+        self.last_collision = self.collision_detector.detect(self.map, collision_points)
         return self.last_collision
 
     def step(self, action: FlightAction | TurnRateAction, dt: float) -> StepResult:
