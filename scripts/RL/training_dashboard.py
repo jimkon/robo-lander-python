@@ -4,8 +4,9 @@ import csv
 import json
 from pathlib import Path
 
-from matplotlib.figure import Figure
+import plotly.graph_objects as go
 from shiny import App, reactive, render, req, run_app, ui
+from shinywidgets import output_widget, render_plotly
 
 from robo_lander.settings import LanderSettings, SimulatorSettings
 from robo_lander.simulation.replay import render_replay_html
@@ -76,8 +77,8 @@ app_ui = ui.page_fluid(
                       ui.input_action_button("refresh", "Refresh runs"), col_widths=(8, 4)),
     ui.output_text("status"),
     ui.navset_tab(
-        ui.nav_panel("Overview", ui.output_plot("rewards", height="340px"),
-                     ui.output_plot("lengths", height="240px")),
+        ui.nav_panel("Overview", output_widget("rewards", height="340px"),
+                     output_widget("lengths", height="240px")),
         ui.nav_panel("Episode replay", ui.output_ui("episode_selector"), ui.output_ui("replay")),
     ),
     title="DQN training dashboard",
@@ -124,24 +125,24 @@ def server(input, output, session):
         episodes, _ = summary()
         req(episodes)
         values = list(episodes.values())
-        figure = Figure(layout="tight")
-        axes = figure.subplots()
-        numbers = range(1, len(values) + 1)
-        axes.plot(numbers, [row[column] for row in values], color="#246ba0", linewidth=1)
+        numbers = list(range(1, len(values) + 1))
+        figure = go.Figure(go.Scatter(x=numbers, y=[row[column] for row in values], mode="lines",
+                                      line=dict(color="#246ba0", width=1), showlegend=False,
+                                      hovertemplate=f"Episode %{{x}}<br>{label} %{{y:.2f}}<extra></extra>"))
         if mark_success:
             successes = [(number, row[0]) for number, row in zip(numbers, values) if row[2]]
             if successes:
-                axes.scatter(*zip(*successes), color="#138253", label="Target held", zorder=3)
-                axes.legend()
-        axes.set(xlabel="Episode", ylabel=label)
-        axes.grid(alpha=0.2)
+                x, y = zip(*successes)
+                figure.add_scatter(x=x, y=y, mode="markers", marker=dict(color="#138253"), name="Target held")
+        figure.update_layout(template="plotly_white", xaxis_title="Episode", yaxis_title=label,
+                             margin=dict(l=60, r=20, t=20, b=50))
         return figure
 
-    @render.plot
+    @render_plotly
     def rewards():
         return plot_history(0, "Total reward", mark_success=True)
 
-    @render.plot
+    @render_plotly
     def lengths():
         return plot_history(1, "Steps per episode")
 
