@@ -1,8 +1,7 @@
-﻿import math
-from collections.abc import Iterable
+﻿from collections.abc import Iterable
 
-from robo_lander.utils.geometry import V
 from robo_lander.settings import LanderSettings
+from robo_lander.utils.geometry import V, rotate_and_translate_points
 
 
 class Lander:
@@ -17,17 +16,15 @@ class Lander:
         self.physics = physics
         self.physics.setFuel(fuel)
 
-    def getCollisionPoints(self):
-        collision_points = []
-        x, y = self.pos.getX(), self.pos.getY()
-        width, height = self.getWidth(), self.getHeight()
-        angle = math.radians(self.theta - self.settings.upright_angle)
-        sin, cos = math.sin(angle), math.cos(angle)
-        for pixel_x, pixel_y in self.collision_pixels:
-            centered_x, centered_y = pixel_x - (width - 1) / 2, pixel_y - (height - 1) / 2
-            rotated_x, rotated_y = centered_x * cos - centered_y * sin, centered_x * sin + centered_y * cos
-            collision_points.append(V(rotated_x + x, rotated_y + y))
-        return collision_points
+    def compute_world_collision_points(self) -> list[V]:
+        """Calculate collision coordinates from the lander's current position and angle."""
+        sprite_center = ((self.getWidth() - 1) / 2, (self.getHeight() - 1) / 2)
+        return rotate_and_translate_points(
+            self.collision_pixels,
+            source_origin=sprite_center,
+            target_origin=self.pos,
+            angle_degrees=self.theta - self.settings.upright_angle,
+        )
 
     def step(self, dt):
         """Apply the active controls and advance physics by dt seconds."""

@@ -44,7 +44,7 @@ class SimulatorStepTests(unittest.TestCase):
             (lander, "setTheta"),
             (lander, "step"),
             (lander.physics, "computeDisplacement"),
-            (lander, "getCollisionPoints"),
+            (lander, "compute_world_collision_points"),
             (engine.collision_detector, "detect"),
         ):
             spy = Mock(wraps=getattr(owner, method))
@@ -56,7 +56,8 @@ class SimulatorStepTests(unittest.TestCase):
 
         self.assertEqual(
             [call[0] for call in trace.mock_calls],
-            ["setThrottle", "setTheta", "step", "computeDisplacement", "getCollisionPoints", "detect"],
+            ["setThrottle", "setTheta", "step", "computeDisplacement",
+             "compute_world_collision_points", "detect"],
         )
         self.assertEqual((state.throttle, state.angle), (4, -81))
         expected_acceleration_x = 4 * math.cos(math.radians(-81))
@@ -192,7 +193,7 @@ class SimulatorStepTests(unittest.TestCase):
                         collision_pixels=((0, 1), (1, 2)), settings=settings)
 
         lander.resetControls(-180, 0)
-        first, second = lander.getCollisionPoints()
+        first, second = lander.compute_world_collision_points()
 
         self.assertEqual((first.getX(), first.getY()), (50, 41))
         self.assertEqual((second.getX(), second.getY()), (51, 40))
