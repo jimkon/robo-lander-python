@@ -152,3 +152,40 @@ obs, info = env.reset(seed=42)
 ## Define another task
 
 Subclass `BaseRoboLanderEnv` and implement `_make_observation_space()` and `_observation(state)` for the observation format. Override `_make_action_space()` and `_decode_action(action)` together to use different controls. The decoder returns a `FlightAction` or `TurnRateAction` for the shared engine. Implement `_evaluate_step(previous, result)` to return the reward, termination flag, and task-specific info. It receives the flight states before and after the step and any contact event. The base class creates and resets the engine, advances it once per action, and applies the episode time limit.
+
+## Train and play an RLlib DQN policy
+
+### Training dashboard
+
+Run `uv run --group rl --group dashboard python scripts/RL/training_dashboard.py` from the project root. Choose a run from `tmp/RL/train`. The Overview tab plots total reward and length by episode. The reward plot marks episodes that finished with a completed hold, inferred from the final observation. The Episode replay tab reconstructs the recorded trajectory and target from `transitions.csv` and displays the existing replay player in the browser. Replay HTML is generated in memory.
+
+Run the default experiment from the project root with `uv run --group rl python scripts/RL/train_dqn.py`. The launcher saves the policy and dataset to a fresh `tmp/dqn-point-*` directory.
+
+To debug from PyCharm, select `train` or `play` in `COMMAND` at the top of `scripts/RL/train_dqn.py`, edit `TRAIN_ARGS` or `PLAY_ARGS`, and debug the file with no script parameters. For `play`, set the path in `PLAY_ARGS` to your saved `policy/` directory. Use the project interpreter with the `rl` dependencies installed.
+
+```shell
+uv sync --group rl
+uv run --group rl python scripts/RL/train_dqn.py train tmp/dqn-point
+uv run --group rl python scripts/RL/train_dqn.py play tmp/dqn-point/policy --episodes 10 --seed 43
+```
+
+The launcher forwards explicit arguments to [`robo_lander.solutions.dqn.main()`](src/robo_lander/solutions/dqn.py), the same entry point used by `python -m robo_lander.solutions.dqn`. `uv run --group rl` runs the command with the project's RL dependencies, including Ray RLlib and PyTorch. Use `--help`, `train --help`, or `play --help` after the script name to see the available arguments.
+
+| Argument | `train` | `play` |
+| --- | --- | --- |
+| What it runs | Collects experience, trains the policy, and saves the dataset and checkpoint | Loads the checkpoint into `DQNPlayer` and evaluates greedy actions on newly sampled targets |
+| Required path | `output`, a new directory for the training outputs | `checkpoint`, the saved `policy/` directory |
+| `--episodes` | Completed training episodes (default `1000`) | Evaluation episodes (default `1`) |
+| `--max-steps` | Maximum actions per episode (default `200`) | Maximum actions per episode (default `200`) |
+| `--seed` | Training seed (default `42`) | Seed for the evaluation target sequence (default `43`) |
+| `-h`, `--help` | Prints training arguments | Prints evaluation arguments |
+
+For example, `play tmp/dqn-point/policy --episodes 10 --seed 43` evaluates the policy saved under `tmp/dqn-point/policy` for ten episodes with the same reproducible target sequence each time. It prints each episode's result and the total number of targets reached and held.
+
+Training defaults to 1,000 episodes with one local environment and a CPU PyTorch learner. Each episode starts at the origin on a terrain-free map under normal gravity. The target is sampled from a square extending 12 map units on each axis, excluding points within 7 units of spawn. The time step is 0.1 seconds, with a 200-step limit. Flying outside `[-40, 40]` on either axis ends the episode with a penalty. Use `--episodes`, `--max-steps`, and `--seed` to change the training budget or random seed. RLlib collects episodes online and trains from minibatches sampled from replay after a short warmup.
+
+DQN uses a single `Discrete(121)` action index. The index is `11 * throttle_level + turn_rate_level + 5`, so the policy still has access to every pair from `DiscreteFlightActions`. The `play` command loads the saved policy and reports results on new targets without exploration.
+
+The DQN task rewards each step of hovering within 5 map units of the target at a speed of 1 map unit per second or less with a `+0.2` bonus. This is added to the distance-progress reward and the `−0.1` time cost. Holding for one second sets `is_success` while the hold continues. The episode keeps running until the step limit or an out-of-bounds failure.
+
+The output directory must be new. It receives a `policy/` checkpoint and a `transitions.csv` dataset with `episode`, `step`, `state`, `action`, `reward`, `next_state`, and `is_done` columns. `episode` identifies an episode, `step` starts at zero, and the two state columns store JSON arrays of observations. `action` is the DQN index. `is_done` is `1` on the final row of each episode, including time-limit truncations, and `0` elsewhere. The logger keeps completed episodes in memory during training and writes the CSV once at shutdown. Each transition appears once, even when replay samples it repeatedly.

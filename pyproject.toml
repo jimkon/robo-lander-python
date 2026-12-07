@@ -27,3 +27,21 @@ module-name = 'robo_lander'
 dev = [
     "tqdm>=4.70.1",
 ]
+rl = [
+    "ray[rllib]>=2.60,<3",
+    "torch>=2.7,<3",
+]
+dashboard = [
+    "shiny>=1,<2",
+    "plotly>=6,<7",
+    "shinywidgets>=0.7,<1",
+    "anywidget>=0.9,<1",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128", marker = "sys_platform == 'win32' and platform_machine == 'AMD64'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

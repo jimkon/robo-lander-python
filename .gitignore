@@ -2,3 +2,13 @@
 /java-code/
 /tmp/
 /tmp.py
+
+# Python bytecode and tooling caches
+__pycache__/
+*.pyc
+*.pyo
+/.venv/
+/.uv-cache/
+/.ruff_cache/
+/.pytest_cache/
+/.mypy_cache/

@@ -121,9 +121,13 @@ class BaseRoboLanderEnv(gym.Env, ABC):
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self.steps = 0
+        self._reset_task()
         self._make_engine()
         state = self.engine.snapshot()
         return self._observation(state), {"state": state}
+
+    def _reset_task(self):
+        """Initialize episode-specific task state after seeding the RNG."""
 
     def step(self, action):
         command = self._decode_action(action)
@@ -206,6 +210,10 @@ class RoboLanderPointEnv(BaseRoboLanderEnv):
         return {"target": self.target, "distance": dist(state.position, self.target),
                 "speed": hypot(*state.velocity), "hold_steps": self.hold_steps, "is_success": success}
 
+    def _goal_outcome(self, success):
+        """Return the goal bonus and whether the goal ends the episode."""
+        return (100.0, True) if success else (0.0, False)
+
     def _evaluate_step(self, previous, result):
         state = result.state
         distance = dist(state.position, self.target)
@@ -216,8 +224,5 @@ class RoboLanderPointEnv(BaseRoboLanderEnv):
             self.hold_steps = 0
         success = self.hold_steps >= self.required_hold_steps
         reward = (dist(previous.position, self.target) - distance) / self._map_scale() - self.dt
-        if contact:
-            reward -= 100.0
-        elif success:
-            reward += 100.0
-        return reward, contact or success, self._point_info(state, success)
+        bonus, goal_terminated = self._goal_outcome(success)
+        return reward + bonus - (100.0 if contact else 0.0), contact or goal_terminated, self._point_info(state, success)
