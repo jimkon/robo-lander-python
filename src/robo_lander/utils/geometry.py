@@ -188,7 +188,7 @@ class PointSet2D:
         rotation_matrix = np.array([[cos_angle, -sin_angle], [sin_angle, cos_angle]])
         rotated_points = self._local_points @ rotation_matrix.T
         world_points = rotated_points + (target_origin.getX(), target_origin.getY())
-        return [V(point[0], point[1]) for point in world_points]
+        return [V(x, y) for x, y in world_points.tolist()]
 
 
 def rotate_and_translate_points_np_optimized(
